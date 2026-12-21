@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="UTF-8">
+	<title>Signal Probe Dashboard</title>
+	<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+	<header class="dashboard-header">
+		<button type="button" id="settings-toggle" class="settings-toggle" aria-label="Hide settings" aria-expanded="true" aria-controls="settings-panel" title="Hide settings">
+			<svg viewBox="0 0 24 24" aria-hidden="true">
+				<path d="M19.14 12.94a7.5 7.5 0 0 0 .05-.94c0-.32-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.2 7.2 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.23-1.14.55-1.63.94l-2.39-.96a.5.5 0 0 0-.61.22L2.62 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.5 7.5 0 0 0-.05.94c0 .32.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .61.22l2.39-.96c.49.39 1.04.71 1.63.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54c.59-.23 1.14-.55 1.63-.94l2.39.96a.5.5 0 0 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/>
+			</svg>
+		</button>
+		<h1>OBS Signal Probe Dashboard</h1>
+	</header>
+	<div id="offline-banner" class="offline-banner hidden">OBS is not connected. Is it running?</div>
+	<div id="status-message" class="status-message hidden" role="status" aria-live="polite">Loading monitor data…</div>
+
+	<section id="settings-panel" class="settings-panel is-collapsed" aria-hidden="false">
+		<div class="settings-panel-content">
+			<h2>Settings</h2>
+			<div class="table-scroll">
+				<table class="settings-table">
+					<thead>
+						<tr>
+							<th>Source</th>
+							<th>Black Threshold</th>
+							<th>Black Duration (s)</th>
+							<th>Freeze Pixel Diff Threshold</th>
+							<th>Freeze Match %</th>
+							<th>Freeze Duration (s)</th>
+							<th>Audio Silence Threshold (dBFS)</th>
+							<th>Silence Duration (s)</th>
+							<th>Save Parameters</th>
+							<th>Slack</th>
+						</tr>
+					</thead>
+					<tbody id="settings-body">
+						<tr><td colspan="10"><em>Loading...</em></td></tr>
+					</tbody>
+				</table>
+			</div>
+			<h2>Slack Notifications</h2>
+			<div id="slack-panel" class="slack-panel">
+				<label class="slack-row slack-checkbox-row">
+					<input type="checkbox" id="slack-enabled">
+					Enable Slack alerts
+				</label>
+				<label class="slack-row">
+					Webhook URL
+					<input type="text" id="slack-webhook" class="setting-input slack-wide-input" autocomplete="off" placeholder="Leave blank to keep the currently saved webhook">
+				</label>
+				<div class="slack-destination">
+					<div id="slack-webhook-status" class="slack-hint" aria-live="polite"></div>
+					<button type="button" id="slack-webhook-reveal" class="cancel-button" hidden>Reveal URL</button>
+				</div>
+				<label class="slack-row">
+					Extra message text (appended to every alert, e.g. an @mention or runbook link)
+					<input type="text" id="slack-extra-text" class="setting-input slack-wide-input" maxlength="200">
+				</label>
+				<div class="slack-buttons">
+					<button type="button" id="slack-save-button" class="action-button">Save</button>
+					<button type="button" id="slack-test-button" class="cancel-button">Send test message</button>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<h2>Status</h2>
+	<div class="table-scroll">
+		<table class="status-table">
+			<thead>
+				<tr>
+					<th>Source</th>
+					<th>Format</th>
+					<th>Luma</th>
+					<th>Black Detected</th>
+					<th>Black Alarm</th>
+					<th>Freeze Calc Valid</th>
+					<th>Freeze Detected</th>
+					<th>Freeze Alarm</th>
+					<th>Audio Level (dBFS)</th>
+					<th>Silence Detected</th>
+					<th>Silence Alarm</th>
+				</tr>
+			</thead>
+			<tbody id="status-body">
+				<tr><td colspan="11"><em>Loading...</em></td></tr>
+			</tbody>
+		</table>
+	</div>
+
+	<script src="/app.js"></script>
+</body>
+</html>
