@@ -84,6 +84,8 @@ struct detection_result detection_check_frame(
 
 	switch (format) {
 	case DETECTION_FORMAT_I420:
+	case DETECTION_FORMAT_I422:
+	case DETECTION_FORMAT_I444:
 	case DETECTION_FORMAT_NV12:
 		luma_stride = 1;
 		result.format_supported = true;

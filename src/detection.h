@@ -13,6 +13,8 @@ enum detection_pixel_format {
 	DETECTION_FORMAT_RGBA,
 	DETECTION_FORMAT_BGRA,
 	DETECTION_FORMAT_UYVY,
+	DETECTION_FORMAT_I422,
+	DETECTION_FORMAT_I444,
 };
 
 struct detection_state {

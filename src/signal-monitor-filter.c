@@ -117,6 +117,10 @@ static enum detection_pixel_format obs_format_to_detection_format(enum video_for
 	switch (format) {
 	case VIDEO_FORMAT_I420:
 		return DETECTION_FORMAT_I420;
+	case VIDEO_FORMAT_I422:
+		return DETECTION_FORMAT_I422;
+	case VIDEO_FORMAT_I444:
+	    return DETECTION_FORMAT_I444; 
 	case VIDEO_FORMAT_NV12:
 		return DETECTION_FORMAT_NV12;
 	case VIDEO_FORMAT_RGBA:
@@ -127,7 +131,8 @@ static enum detection_pixel_format obs_format_to_detection_format(enum video_for
     case VIDEO_FORMAT_YUY2:
 	    return DETECTION_FORMAT_YUY2;
 	case VIDEO_FORMAT_UYVY:
-	    return DETECTION_FORMAT_UYVY; 
+	    return DETECTION_FORMAT_UYVY;
+
 	default:
 		return DETECTION_FORMAT_UNKNOWN;
 	}
