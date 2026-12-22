@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #define DETECTION_MAX_PLANES 4
+#define SAMPLE_STEP 4
 
 enum detection_pixel_format {
 	DETECTION_FORMAT_UNKNOWN = 0,

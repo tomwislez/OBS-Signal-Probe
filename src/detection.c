@@ -5,15 +5,16 @@
 static bool detection_check_black_luma(const uint8_t *data, uint32_t linesize, uint32_t width, uint32_t height, uint32_t luma_stride, uint8_t black_threshold, uint64_t *out_average)
 {
 	uint64_t sum = 0;
-
-	for (uint32_t y = 0; y < height; y++) {
+	uint64_t samples = 0;
+	for (uint32_t y = 0; y < height; y += SAMPLE_STEP) {
 		const uint8_t *row = data + y * linesize;
-		for (uint32_t x = 0; x < width; x++) {
+		for (uint32_t x = 0; x < width; x += SAMPLE_STEP) {
 			sum += row[x * luma_stride];
+			samples++;
 		}
 	}
 
-	uint64_t average = sum / ((uint64_t)width * height);
+	uint64_t average = sum / samples;
 	*out_average = average;
 	return average < black_threshold;
 }
@@ -22,12 +23,13 @@ static bool detection_frames_match(const uint8_t *current, const uint8_t *previo
 {
 	uint64_t sum_abs_diff = 0;
 	uint64_t within_threshold_count = 0;
+	uint64_t samples = 0;
 
-	for (uint32_t y = 0; y < height; y++) {
+	for (uint32_t y = 0; y < height; y += SAMPLE_STEP) {
 		const uint8_t *current_row = current + y * linesize;
 		const uint8_t *previous_row = previous + y * linesize;
 
-		for (uint32_t x = 0; x < width; x++) {
+		for (uint32_t x = 0; x < width; x += SAMPLE_STEP) {
 			int cur = (int)current_row[x * luma_stride];
 			int prev = (int)previous_row[x * luma_stride];
 			int diff = cur - prev;
@@ -36,23 +38,19 @@ static bool detection_frames_match(const uint8_t *current, const uint8_t *previo
 			if (absdiff <= (int)pixel_diff_threshold) {
 				within_threshold_count++;
 			}
+			samples++;
 		}
 	}
 
-	uint64_t mad = sum_abs_diff / ((uint64_t)width * height);
+	uint64_t mad = sum_abs_diff / samples;
 	*out_mad = mad;
 	/*
 	 * Require both a low mean absolute difference AND a high fraction of
 	 * pixels that differ by no more than the configured pixel diff threshold.
 	 * This helps avoid false positives when a live camera shows a very still scene.
 	 */
-	uint64_t total_pixels = (uint64_t)width * height;
-	/* Convert percent (0-100) to parts-per-million (ppm) */
 	uint64_t required_within_threshold_ppm = (uint64_t)freeze_match_percent * 10000ULL; /* percent * 10,000 = ppm */
-	uint64_t within_ppm = 0;
-	if (total_pixels > 0) {
-		within_ppm = (within_threshold_count * 1000000ULL) / total_pixels;
-	}
+	uint64_t within_ppm = (within_threshold_count * 1000000ULL) / samples;
 
 	return (mad < pixel_diff_threshold) && (within_ppm >= required_within_threshold_ppm);
 }

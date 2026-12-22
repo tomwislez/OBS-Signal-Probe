@@ -605,6 +605,8 @@ static void build_json(char *buffer, size_t buffer_size)
         const char *format_name = "unknown";
         switch (src->result.format) {
         case DETECTION_FORMAT_I420: format_name = "I420"; break;
+        case DETECTION_FORMAT_I422: format_name = "I422"; break;
+        case DETECTION_FORMAT_I444: format_name = "I444"; break;
         case DETECTION_FORMAT_NV12: format_name = "NV12"; break;
         case DETECTION_FORMAT_YUY2: format_name = "YUY2"; break;
         case DETECTION_FORMAT_RGBA: format_name = "RGBA"; break;
