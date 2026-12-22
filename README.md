@@ -74,7 +74,7 @@ This uses the official [OBS plugin template](https://github.com/obsproject/obs-p
 
    Also in `CMakePresets.json`, set `ENABLE_FRONTEND_API` to `true`
    
-   ```
+   ```jsonc
    "configurePresets": [
        {
          "name": "template",
@@ -83,7 +83,7 @@ This uses the official [OBS plugin template](https://github.com/obsproject/obs-p
            "ENABLE_FRONTEND_API": true,
            "ENABLE_QT": false
          }
-         ...
+         //...
    ```
 
 
