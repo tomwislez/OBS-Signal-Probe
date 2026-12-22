@@ -16,7 +16,7 @@ Video detection works with:
    - RGBA, BGRA, BGRX
    - V210
 
-Note that some sources like web browsers and screen capture do not work, as they sent their frames directly to the GPU and are not captured by the filter.
+Note that some sources like web browsers and screen capture do not work (yet), as they sent their frames directly to the GPU and are not captured by the filter.
 
 
 > **Security note:** the dashboard has no login and listens on all network interfaces. Anyone who can reach port 8080 can change settings and read your Slack webhook URL. Only use it on a trusted network, or block the port in Windows Firewall.
