@@ -16,7 +16,7 @@ Video detection works with:
    - RGBA, BGRA, BGRX
    - V210
 
-Note that some sources like web browsers and screen capture do not work, as they sent their frames directly to the GPU and are not captured by the filter.
+Note that some sources like web browsers and screen capture do not work (yet), as they sent their frames directly to the GPU and are not captured by the filter.
 
 
 > **Security note:** the dashboard has no login and listens on all network interfaces. Anyone who can reach port 8080 can change settings and read your Slack webhook URL. Only use it on a trusted network, or block the port in Windows Firewall.
@@ -72,7 +72,20 @@ This uses the official [OBS plugin template](https://github.com/obsproject/obs-p
      src/dispatcher.c)
    ```
 
-   Also change option(ENABLE_FRONTEND_API ... OFF) to ON.
+   Also in `CMakePresets.json`, set `ENABLE_FRONTEND_API` to `true`
+   
+   ```jsonc
+   "configurePresets": [
+       {
+         "name": "template",
+         "hidden": true,
+         "cacheVariables": {
+           "ENABLE_FRONTEND_API": true,
+           "ENABLE_QT": false
+         }
+         //...
+   ```
+
 
 5. Build from the `obs-plugintemplate` folder:
 
@@ -86,7 +99,7 @@ This uses the official [OBS plugin template](https://github.com/obsproject/obs-p
    ```
    C:\ProgramData\obs-studio\plugins\plugin-signal-probe\
        plugin-signal-probe.dll
-       data\        <- contents of the plugin-signal-probe folder
+       data\
    ```
 
 ## License
