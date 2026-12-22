@@ -77,3 +77,7 @@ This uses the official [OBS plugin template](https://github.com/obsproject/obs-p
        plugin-signal-probe.dll
        data\        <- contents of the plugin-signal-probe folder
    ```
+
+## License
+ 
+GPL-2.0-or-later, see [LICENSE](LICENSE).
