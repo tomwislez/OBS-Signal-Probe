@@ -8,7 +8,15 @@ An OBS Studio filter for Windows that watches your sources and warns you when a 
 - Shows live status and settings in a web dashboard at `http://localhost:8080/`.
 - Sends **Slack** alerts when an alarm starts and clears, selectable per source and alarm type.
 
-Video detection works with I420, NV12 and YUY2 sources. Other formats (such as UYVY, RGBA or BGRA) are not (yet) analysed.
+Video detection works with:
+   - I420, I422, I444
+   - NV12
+   - YUY2
+   - YVYU,UYVY
+   - RGBA, BGRA, BGRX
+
+Note that some sources like web browsers and screen capture do not work, as they sent their frames directly to the GPU and are not captured by the filter.
+
 
 > **Security note:** the dashboard has no login and listens on all network interfaces. Anyone who can reach port 8080 can change settings and read your Slack webhook URL. Only use it on a trusted network, or block the port in Windows Firewall.
 

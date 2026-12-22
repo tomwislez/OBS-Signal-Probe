@@ -611,6 +611,7 @@ static void build_json(char *buffer, size_t buffer_size)
         case DETECTION_FORMAT_YUY2: format_name = "YUY2"; break;
         case DETECTION_FORMAT_RGBA: format_name = "RGBA"; break;
         case DETECTION_FORMAT_BGRA: format_name = "BGRA"; break;
+        case DETECTION_FORMAT_BGRX: format_name = "BGRX"; break;
         case DETECTION_FORMAT_UYVY: format_name = "UYVY"; break;
         default: break;
         }

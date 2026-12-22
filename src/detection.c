@@ -2,14 +2,27 @@
 #include <math.h>
 #include <stddef.h>
 
-static bool detection_check_black_luma(const uint8_t *data, uint32_t linesize, uint32_t width, uint32_t height, uint32_t luma_stride, uint8_t black_threshold, uint64_t *out_average)
+static inline int read_luma(const uint8_t *pixel, bool is_bgr) //helper used by BGRX to calculate luma from pixels.
+{
+	if (!is_bgr) {
+		return pixel[0];
+	}
+
+	int b = pixel[0];
+	int g = pixel[1];
+	int r = pixel[2];
+	return 16 + ((47 * r + 157 * g + 16 * b) >> 8); //add 16 to keep it inline with the YUV formats.
+}
+
+static bool detection_check_black_luma(const uint8_t *data, uint32_t linesize, uint32_t width, uint32_t height, uint32_t luma_stride, uint8_t black_threshold, uint64_t *out_average, bool is_bgr)
 {
 	uint64_t sum = 0;
 	uint64_t samples = 0;
+
 	for (uint32_t y = 0; y < height; y += SAMPLE_STEP) {
 		const uint8_t *row = data + y * linesize;
 		for (uint32_t x = 0; x < width; x += SAMPLE_STEP) {
-			sum += row[x * luma_stride];
+			sum += read_luma(row + x * luma_stride, is_bgr);
 			samples++;
 		}
 	}
@@ -19,7 +32,7 @@ static bool detection_check_black_luma(const uint8_t *data, uint32_t linesize, u
 	return average < black_threshold;
 }
 
-static bool detection_frames_match(const uint8_t *current, const uint8_t *previous, uint32_t linesize, uint32_t width, uint32_t height, uint32_t luma_stride, uint8_t pixel_diff_threshold, uint8_t freeze_match_percent, uint64_t *out_mad)
+static bool detection_frames_match(const uint8_t *current, const uint8_t *previous, uint32_t linesize, uint32_t width, uint32_t height, uint32_t luma_stride, uint8_t pixel_diff_threshold, uint8_t freeze_match_percent, uint64_t *out_mad, bool is_bgr)
 {
 	uint64_t sum_abs_diff = 0;
 	uint64_t within_threshold_count = 0;
@@ -30,8 +43,8 @@ static bool detection_frames_match(const uint8_t *current, const uint8_t *previo
 		const uint8_t *previous_row = previous + y * linesize;
 
 		for (uint32_t x = 0; x < width; x += SAMPLE_STEP) {
-			int cur = (int)current_row[x * luma_stride];
-			int prev = (int)previous_row[x * luma_stride];
+			int cur = read_luma(current_row + x * luma_stride, is_bgr);
+			int prev = read_luma(previous_row + x * luma_stride, is_bgr);
 			int diff = cur - prev;
 			int absdiff = diff < 0 ? -diff : diff;
 			sum_abs_diff += (uint64_t)absdiff;
@@ -79,6 +92,7 @@ struct detection_result detection_check_frame(
 
 	uint32_t luma_stride = 0;
 	uint32_t luma_offset = 0;
+	bool is_bgr = false;
 
 	switch (format) {
 	case DETECTION_FORMAT_I420:
@@ -97,13 +111,19 @@ struct detection_result detection_check_frame(
 		luma_offset = 1;
 		result.format_supported = true;
 		break;
+	case DETECTION_FORMAT_BGRA:
+	case DETECTION_FORMAT_BGRX:
+		luma_stride = 4;
+		is_bgr = true;
+		result.format_supported = true;
+		break;
 	default:
 		result.format_supported = false;
 		break;
 	}
 
 	if (result.format_supported) {
-		result.is_black = detection_check_black_luma(plane_data[0] + luma_offset, plane_linesize[0], width, height, luma_stride, black_threshold, &result.luma_average);
+		result.is_black = detection_check_black_luma(plane_data[0] + luma_offset, plane_linesize[0], width, height, luma_stride, black_threshold, &result.luma_average, is_bgr);
 
 		if (state != NULL) {
 			if (result.is_black) {
@@ -126,7 +146,7 @@ struct detection_result detection_check_frame(
 
 		if (previous_plane_data != NULL) {
 			result.freeze_check_valid = true;
-			result.frames_match = detection_frames_match(plane_data[0] + luma_offset, previous_plane_data[0] + luma_offset, plane_linesize[0], width, height, luma_stride, freeze_pixel_diff_threshold, freeze_match_percent, &result.freeze_mad);
+			result.frames_match = detection_frames_match(plane_data[0] + luma_offset, previous_plane_data[0] + luma_offset, plane_linesize[0], width, height, luma_stride, freeze_pixel_diff_threshold, freeze_match_percent, &result.freeze_mad, is_bgr);
 
 			if (result.frames_match) {
 				if (state == NULL) {

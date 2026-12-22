@@ -127,6 +127,8 @@ static enum detection_pixel_format obs_format_to_detection_format(enum video_for
 		return DETECTION_FORMAT_RGBA;
 	case VIDEO_FORMAT_BGRA:
 		return DETECTION_FORMAT_BGRA;
+	case VIDEO_FORMAT_BGRX:
+		return DETECTION_FORMAT_BGRX;
 	case VIDEO_FORMAT_YVYU:
     case VIDEO_FORMAT_YUY2:
 	    return DETECTION_FORMAT_YUY2;
