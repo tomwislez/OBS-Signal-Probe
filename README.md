@@ -1,0 +1,79 @@
+# OBS Signal Probe
+
+An OBS Studio filter for Windows that watches your sources and warns you when a signal goes wrong.
+
+## What it does
+
+- Detects **black** video, **frozen** video (including frames that stop arriving) and **silent** audio.
+- Shows live status and settings in a web dashboard at `http://localhost:8080/`.
+- Sends **Slack** alerts when an alarm starts and clears, selectable per source and alarm type.
+
+Video detection works with I420, NV12 and YUY2 sources. Other formats (such as UYVY, RGBA or BGRA) are not (yet) analysed.
+
+> **Security note:** the dashboard has no login and listens on all network interfaces. Anyone who can reach port 8080 can change settings and read your Slack webhook URL. Only use it on a trusted network, or block the port in Windows Firewall.
+
+**SCREENSHOTS**
+<img width="1914" height="340" alt="image" src="https://github.com/user-attachments/assets/61504ea8-7f56-4a01-9b58-7176dafe60a3" />
+<img width="1893" height="799" alt="Schermafbeelding 2026-12-22 062823" src="https://github.com/user-attachments/assets/36b02370-eaee-419b-9efd-f1f945c6f992" />
+<img width="1045" height="944" alt="image" src="https://github.com/user-attachments/assets/2587111a-2e84-4e50-8c5e-be74676eb640" />
+
+
+
+## Install
+
+Requires OBS Studio 33 or newer.
+
+1. Download `plugin-signal-probe.zip` from the [latest release](https://github.com/tomwislez/OBS-Signal-Probe/releases/latest).
+2. Unzip it into `C:\ProgramData\obs-studio\plugins`. You should end up with:
+
+   ```
+   C:\ProgramData\obs-studio\plugins\plugin-signal-probe\
+       plugin-signal-probe.dll
+       data\
+   ```
+
+3. Restart OBS and check in the Plugin Manager that the plugin is loaded.
+
+## Use
+
+1. Right-click a source, choose **Filters**, and add **Signal Probe**.
+2. Click **Open Signal Monitor Dashboard...** in the filter settings to see the status and set up Slack. (or navigate to Tools\Signal Monitor Dashboard)
+
+## Build it yourself
+
+This uses the official [OBS plugin template](https://github.com/obsproject/obs-plugintemplate). See its [Quick Start Guide](https://github.com/obsproject/obs-plugintemplate/wiki/Quick-Start-Guide) for details.
+
+
+1. Clone both repositories:
+
+   ```
+   git clone https://github.com/obsproject/obs-plugintemplate
+   git clone https://github.com/tomwislez/OBS-Signal-Probe
+   ```
+
+2. Copy the `src` and `data` folders from `OBS-Signal-Probe` into `obs-plugintemplate`, overwriting existing files.
+3. In the template's `buildspec.json`, set `"name"` to `"plugin-signal-probe"`.
+4. In `CMakeLists.txt`, replace the `target_sources` line with:
+
+   ```cmake
+   target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+     src/plugin-main.c
+     src/signal-monitor-filter.c
+     src/detection.c
+     src/dispatcher.c)
+   ```
+
+5. Build from the `obs-plugintemplate` folder:
+
+   ```
+   cmake --preset windows-x64
+   cmake --build --preset windows-x64
+   ```
+
+6. In `build_x64\rundir\RelWithDebInfo`, you'll find `plugin-signal-probe.dll` and a `plugin-signal-probe` folder with the data files. Put them together like this:
+
+   ```
+   C:\ProgramData\obs-studio\plugins\plugin-signal-probe\
+       plugin-signal-probe.dll
+       data\        <- contents of the plugin-signal-probe folder
+   ```
