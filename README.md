@@ -63,6 +63,8 @@ This uses the official [OBS plugin template](https://github.com/obsproject/obs-p
      src/dispatcher.c)
    ```
 
+   Also change option(ENABLE_FRONTEND_API ... OFF) to ON.
+
 5. Build from the `obs-plugintemplate` folder:
 
    ```
