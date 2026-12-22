@@ -1,4 +1,5 @@
 #include "dispatcher.h"
+#include "notify.h"
 #include <obs-module.h>
 #include <plugin-support.h>
 #include <util/platform.h>
@@ -7,20 +8,14 @@
 #include <string.h>
 #include <ctype.h>
 #include <errno.h>
-#include <process.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <winhttp.h>
 
 #pragma comment(lib, "ws2_32.lib")
-#pragma comment(lib, "winhttp.lib")
 
 #define DISPATCHER_PORT "8080"
 #define DISPATCHER_MAX_SOURCES 16
 
-#define SLACK_WEBHOOK_URL_MAX 512
-#define SLACK_EXTRA_TEXT_MAX 256
-#define SLACK_QUEUE_CAPACITY 32
 
 #define RESPONSE_JSON_TEMPLATE \
 "HTTP/1.1 200 OK\r\n" \
@@ -58,24 +53,7 @@ struct dispatcher_settings_update_task {
     int setting_value;
 };
 
-struct slack_config {
-    bool enabled;
-    char webhook_url[SLACK_WEBHOOK_URL_MAX];
-    char extra_text[SLACK_EXTRA_TEXT_MAX];
-};
-
-static struct slack_config g_slack_config = {0};
-static CRITICAL_SECTION slack_config_lock;
 static CRITICAL_SECTION dispatcher_state_lock;
-
-static char *slack_queue[SLACK_QUEUE_CAPACITY];
-static size_t slack_queue_head = 0;
-static size_t slack_queue_tail = 0;
-static size_t slack_queue_count = 0;
-static CRITICAL_SECTION slack_queue_lock;
-static CONDITION_VARIABLE slack_queue_cond;
-static HANDLE slack_thread_handle = NULL;
-static volatile bool slack_thread_running = false;
 
 static SOCKET server_socket = INVALID_SOCKET;
 static struct dispatcher_source_state dispatcher_sources[DISPATCHER_MAX_SOURCES] = {0};
@@ -112,312 +90,7 @@ static void dispatcher_reset(void)
     }
 }
 
-static size_t json_append_escaped(char *buffer, size_t buffer_size, size_t offset, const char *text)
-{
-    if (!text) {
-        if (offset < buffer_size) {
-            buffer[offset] = '\0';
-        }
-        return offset;
-    }
 
-    for (const char *p = text; *p != '\0' && offset + 2 < buffer_size; p++) {
-        unsigned char c = (unsigned char)*p;
-        switch (c) {
-        case '"':
-            buffer[offset++] = '\\';
-            buffer[offset++] = '"';
-            break;
-        case '\\':
-            buffer[offset++] = '\\';
-            buffer[offset++] = '\\';
-            break;
-        case '\n':
-            buffer[offset++] = '\\';
-            buffer[offset++] = 'n';
-            break;
-        case '\r':
-            break;
-        default:
-            if (c >= 0x20) {
-                buffer[offset++] = (char)c;
-            }
-            break;
-        }
-    }
-
-    buffer[offset] = '\0';
-    return offset;
-}
-
-static void slack_mask_webhook_url(const char *url, char *masked_url, size_t masked_url_size)
-{
-    if (!masked_url || masked_url_size == 0) {
-        return;
-    }
-
-    masked_url[0] = '\0';
-    if (!url || !url[0]) {
-        return;
-    }
-
-    const char *scheme_end = strstr(url, "://");
-    const char *authority_start = scheme_end ? scheme_end + 3 : url;
-    const char *authority_end = authority_start + strcspn(authority_start, "/?#");
-    const char *userinfo_end = memchr(authority_start, '@', (size_t)(authority_end - authority_start));
-    const char *host_start = userinfo_end ? userinfo_end + 1 : authority_start;
-    const char *host_end = memchr(host_start, ':', (size_t)(authority_end - host_start));
-    if (!host_end) {
-        host_end = authority_end;
-    }
-
-    const char slack_host[] = "hooks.slack.com";
-    bool is_slack_host = !userinfo_end &&
-        (size_t)(host_end - host_start) == sizeof(slack_host) - 1 &&
-        _strnicmp(host_start, slack_host, sizeof(slack_host) - 1) == 0;
-    if (is_slack_host && *authority_end == '/') {
-        const char *path_end = authority_end + strcspn(authority_end, "?#");
-        const char *last_slash = NULL;
-        for (const char *p = authority_end; p < path_end; p++) {
-            if (*p == '/') {
-                last_slash = p;
-            }
-        }
-
-        if (last_slash && last_slash > authority_end) {
-            _snprintf_s(masked_url, masked_url_size, _TRUNCATE, "%.*s/********",
-                (int)(last_slash - url), url);
-            return;
-        }
-    }
-
-    size_t scheme_length = scheme_end ? (size_t)(scheme_end + 3 - url) : 0;
-    size_t safe_authority_length = (size_t)(authority_end - host_start);
-    const char *path_suffix = *authority_end == '/' ? "/(path hidden)" : "";
-    _snprintf_s(masked_url, masked_url_size, _TRUNCATE, "%.*s%.*s%s",
-        (int)scheme_length, url,
-        (int)safe_authority_length, host_start,
-        path_suffix);
-}
-
-static void slack_config_load(void)
-{
-    char *path = obs_module_config_path("slack_config.json");
-    if (!path) {
-        return;
-    }
-
-    obs_data_t *data = obs_data_create_from_json_file(path);
-    bfree(path);
-    if (!data) {
-        return;
-    }
-
-    EnterCriticalSection(&slack_config_lock);
-    g_slack_config.enabled = obs_data_get_bool(data, "enabled");
-    const char *webhook = obs_data_get_string(data, "webhook_url");
-    strncpy(g_slack_config.webhook_url, webhook ? webhook : "", sizeof(g_slack_config.webhook_url) - 1);
-    g_slack_config.webhook_url[sizeof(g_slack_config.webhook_url) - 1] = '\0';
-    const char *extra = obs_data_get_string(data, "extra_text");
-    strncpy(g_slack_config.extra_text, extra ? extra : "", sizeof(g_slack_config.extra_text) - 1);
-    g_slack_config.extra_text[sizeof(g_slack_config.extra_text) - 1] = '\0';
-    LeaveCriticalSection(&slack_config_lock);
-
-    obs_data_release(data);
-    obs_log(LOG_INFO, "dispatcher: loaded slack config (enabled=%d, webhook_configured=%d)",
-        g_slack_config.enabled, g_slack_config.webhook_url[0] != '\0');
-}
-
-static void slack_config_save(void)
-{
-    char *config_dir = obs_module_config_path("");
-    if (config_dir) {
-        os_mkdirs(config_dir);
-        bfree(config_dir);
-    }
-
-    char *file_path = obs_module_config_path("slack_config.json");
-    if (!file_path) {
-        return;
-    }
-
-    obs_data_t *data = obs_data_create();
-
-    EnterCriticalSection(&slack_config_lock);
-    obs_data_set_bool(data, "enabled", g_slack_config.enabled);
-    obs_data_set_string(data, "webhook_url", g_slack_config.webhook_url);
-    obs_data_set_string(data, "extra_text", g_slack_config.extra_text);
-    LeaveCriticalSection(&slack_config_lock);
-
-    obs_data_save_json(data, file_path);
-    obs_data_release(data);
-    bfree(file_path);
-}
-
-static bool slack_enqueue_message(const char *text)
-{
-    bool queued = false;
-
-    EnterCriticalSection(&slack_queue_lock);
-    if (slack_queue_count < SLACK_QUEUE_CAPACITY) {
-        slack_queue[slack_queue_tail] = bstrdup(text);
-        slack_queue_tail = (slack_queue_tail + 1) % SLACK_QUEUE_CAPACITY;
-        slack_queue_count++;
-        queued = true;
-        WakeConditionVariable(&slack_queue_cond);
-    } else {
-        obs_log(LOG_WARNING, "dispatcher: slack message queue is full, dropping message");
-    }
-    LeaveCriticalSection(&slack_queue_lock);
-
-    return queued;
-}
-
-static bool slack_send_webhook(const char *url, const char *text)
-{
-    bool success = false;
-
-    char payload[1536];
-    _snprintf_s(payload, sizeof(payload), _TRUNCATE, "{\"text\":\"");
-    size_t offset = strlen(payload);
-    offset = json_append_escaped(payload, sizeof(payload), offset, text);
-    _snprintf_s(payload + offset, sizeof(payload) - offset, _TRUNCATE, "\"}");
-
-    wchar_t wurl[SLACK_WEBHOOK_URL_MAX];
-    if (MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, SLACK_WEBHOOK_URL_MAX) <= 0) {
-        obs_log(LOG_WARNING, "dispatcher: slack webhook URL could not be converted");
-        return false;
-    }
-
-    wchar_t host[256] = {0};
-    wchar_t path[1024] = {0};
-    URL_COMPONENTS components = {0};
-    components.dwStructSize = sizeof(components);
-    components.lpszHostName = host;
-    components.dwHostNameLength = ARRAYSIZE(host);
-    components.lpszUrlPath = path;
-    components.dwUrlPathLength = ARRAYSIZE(path);
-    components.dwSchemeLength = (DWORD)-1;
-
-    if (!WinHttpCrackUrl(wurl, 0, 0, &components)) {
-        obs_log(LOG_WARNING, "dispatcher: could not parse slack webhook URL (%lu)", GetLastError());
-        return false;
-    }
-
-    bool use_https = (components.nScheme == INTERNET_SCHEME_HTTPS);
-
-    HINTERNET session = WinHttpOpen(L"OBS-SignalMonitor/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!session) {
-        return false;
-    }
-
-    HINTERNET connect = WinHttpConnect(session, host, components.nPort, 0);
-    if (!connect) {
-        WinHttpCloseHandle(session);
-        return false;
-    }
-
-    DWORD request_flags = use_https ? WINHTTP_FLAG_SECURE : 0;
-    HINTERNET request = WinHttpOpenRequest(connect, L"POST", path, NULL, WINHTTP_NO_REFERER,
-        WINHTTP_DEFAULT_ACCEPT_TYPES, request_flags);
-    if (!request) {
-        WinHttpCloseHandle(connect);
-        WinHttpCloseHandle(session);
-        return false;
-    }
-
-    const wchar_t *headers = L"Content-Type: application/json";
-    BOOL sent = WinHttpSendRequest(request, headers, (DWORD)-1, (LPVOID)payload,
-        (DWORD)strlen(payload), (DWORD)strlen(payload), 0);
-
-    if (sent && WinHttpReceiveResponse(request, NULL)) {
-        DWORD status_code = 0;
-        DWORD size = sizeof(status_code);
-        WinHttpQueryHeaders(request, WINHTTP_QUERY_FLAG_NUMBER | WINHTTP_QUERY_STATUS_CODE,
-            WINHTTP_HEADER_NAME_BY_INDEX, &status_code, &size, WINHTTP_NO_HEADER_INDEX);
-        success = (status_code >= 200 && status_code < 300);
-        if (!success) {
-            obs_log(LOG_WARNING, "dispatcher: slack webhook responded with status %lu", status_code);
-        }
-    } else {
-        obs_log(LOG_WARNING, "dispatcher: slack webhook request failed (%lu)", GetLastError());
-    }
-
-    WinHttpCloseHandle(request);
-    WinHttpCloseHandle(connect);
-    WinHttpCloseHandle(session);
-    return success;
-}
-
-static unsigned __stdcall slack_worker_thread_proc(void *param)
-{
-    UNUSED_PARAMETER(param);
-
-    EnterCriticalSection(&slack_queue_lock);
-    while (slack_thread_running) {
-        while (slack_queue_count == 0 && slack_thread_running) {
-            SleepConditionVariableCS(&slack_queue_cond, &slack_queue_lock, INFINITE);
-        }
-        if (!slack_thread_running) {
-            break;
-        }
-
-        char *message = slack_queue[slack_queue_head];
-        slack_queue_head = (slack_queue_head + 1) % SLACK_QUEUE_CAPACITY;
-        slack_queue_count--;
-        LeaveCriticalSection(&slack_queue_lock);
-
-        char webhook_url_copy[SLACK_WEBHOOK_URL_MAX];
-        EnterCriticalSection(&slack_config_lock);
-        strncpy(webhook_url_copy, g_slack_config.webhook_url, sizeof(webhook_url_copy) - 1);
-        webhook_url_copy[sizeof(webhook_url_copy) - 1] = '\0';
-        LeaveCriticalSection(&slack_config_lock);
-
-        if (webhook_url_copy[0] != '\0') {
-            obs_log(LOG_INFO, "dispatcher: sending slack message: %s", message);
-            bool success = slack_send_webhook(webhook_url_copy, message);
-            if (!success) {
-                obs_log(LOG_WARNING, "dispatcher: failed to send slack message");
-            }
-        } else {
-            obs_log(LOG_WARNING, "dispatcher: no webhook URL configured, dropping message: %s", message);
-        }
-        bfree(message);
-
-        EnterCriticalSection(&slack_queue_lock);
-    }
-    LeaveCriticalSection(&slack_queue_lock);
-
-    return 0;
-}
-
-static void slack_notify_alarm_change(const char *source_name, const char *alarm_type, bool is_alarm)
-{
-    bool should_send;
-    char extra_copy[SLACK_EXTRA_TEXT_MAX];
-
-    EnterCriticalSection(&slack_config_lock);
-    should_send = g_slack_config.enabled && g_slack_config.webhook_url[0] != '\0';
-    strncpy(extra_copy, g_slack_config.extra_text, sizeof(extra_copy) - 1);
-    extra_copy[sizeof(extra_copy) - 1] = '\0';
-    LeaveCriticalSection(&slack_config_lock);
-
-    if (!should_send) {
-        return;
-    }
-
-    char message[512];
-    _snprintf_s(message, sizeof(message), _TRUNCATE, "%s *%s alarm %s* on source \"%s\"%s%s",
-        is_alarm ? ":red_circle:" : ":large_green_circle:",
-        alarm_type,
-        is_alarm ? "triggered" : "cleared",
-        source_name,
-        extra_copy[0] ? " -- " : "",
-        extra_copy);
-
-    slack_enqueue_message(message);
-}
 
 static SOCKET make_listen_socket(const char *port)
 {
@@ -1204,26 +877,20 @@ static void handle_request(SOCKET client_socket)
             } else if (strcmp(path, "/slack-config") == 0) {
                 bool enabled;
                 bool configured;
-                char webhook_copy[SLACK_WEBHOOK_URL_MAX];
-                char extra_copy[SLACK_EXTRA_TEXT_MAX];
+                char webhook_copy[NOTIFY_URL_MAX];
+                char extra_copy[NOTIFY_EXTRA_TEXT_MAX];
 
-                EnterCriticalSection(&slack_config_lock);
-                enabled = g_slack_config.enabled;
-                configured = g_slack_config.webhook_url[0] != '\0';
-                strncpy(webhook_copy, g_slack_config.webhook_url, sizeof(webhook_copy) - 1);
-                webhook_copy[sizeof(webhook_copy) - 1] = '\0';
-                strncpy(extra_copy, g_slack_config.extra_text, sizeof(extra_copy) - 1);
-                extra_copy[sizeof(extra_copy) - 1] = '\0';
-                LeaveCriticalSection(&slack_config_lock);
+                notify_get_config(&enabled, webhook_copy, sizeof(webhook_copy), extra_copy, sizeof(extra_copy));
+                configured = webhook_copy[0] != '\0';
 
-                char masked_webhook[SLACK_WEBHOOK_URL_MAX];
-                slack_mask_webhook_url(webhook_copy, masked_webhook, sizeof(masked_webhook));
-                char escaped_webhook[SLACK_WEBHOOK_URL_MAX * 2];
+                char masked_webhook[NOTIFY_URL_MAX];
+                notify_mask_url(webhook_copy, masked_webhook, sizeof(masked_webhook));
+                char escaped_webhook[NOTIFY_URL_MAX * 2];
                 json_append_escaped(escaped_webhook, sizeof(escaped_webhook), 0, masked_webhook);
-                char escaped_extra[SLACK_EXTRA_TEXT_MAX * 2];
+                char escaped_extra[NOTIFY_EXTRA_TEXT_MAX * 2];
                 json_append_escaped(escaped_extra, sizeof(escaped_extra), 0, extra_copy);
 
-                char json[SLACK_WEBHOOK_URL_MAX * 2 + SLACK_EXTRA_TEXT_MAX * 2 + 256];
+                char json[NOTIFY_URL_MAX * 2 + NOTIFY_EXTRA_TEXT_MAX * 2 + 256];
                 int length = _snprintf_s(json, sizeof(json), _TRUNCATE,
                     "{\"enabled\":%s,\"webhook_configured\":%s,\"webhook_display\":\"%s\",\"extra_text\":\"%s\"}",
                     enabled ? "true" : "false",
@@ -1240,15 +907,12 @@ static void handle_request(SOCKET client_socket)
                 closesocket(client_socket);
                 return;
             } else if (strcmp(path, "/slack-webhook") == 0) {
-                char webhook_copy[SLACK_WEBHOOK_URL_MAX];
-                EnterCriticalSection(&slack_config_lock);
-                strncpy(webhook_copy, g_slack_config.webhook_url, sizeof(webhook_copy) - 1);
-                webhook_copy[sizeof(webhook_copy) - 1] = '\0';
-                LeaveCriticalSection(&slack_config_lock);
+                char webhook_copy[NOTIFY_URL_MAX];
+                notify_get_config(NULL, webhook_copy, sizeof(webhook_copy), NULL, 0);
 
-                char escaped_webhook[SLACK_WEBHOOK_URL_MAX * 2];
+                char escaped_webhook[NOTIFY_URL_MAX * 2];
                 json_append_escaped(escaped_webhook, sizeof(escaped_webhook), 0, webhook_copy);
-                char json[SLACK_WEBHOOK_URL_MAX * 2 + 32];
+                char json[NOTIFY_URL_MAX * 2 + 32];
                 int length = _snprintf_s(json, sizeof(json), _TRUNCATE,
                     "{\"webhook_url\":\"%s\"}", escaped_webhook);
 
@@ -1400,23 +1064,8 @@ static void handle_request(SOCKET client_socket)
                     webhook = obs_data_get_string(json_body, "webhook_url");
                     extra = obs_data_get_string(json_body, "extra_text");
 
-                    EnterCriticalSection(&slack_config_lock);
-                    g_slack_config.enabled = enabled;
-                    if (webhook && webhook[0] != '\0') {
-                        strncpy(g_slack_config.webhook_url, webhook, sizeof(g_slack_config.webhook_url) - 1);
-                        g_slack_config.webhook_url[sizeof(g_slack_config.webhook_url) - 1] = '\0';
-                    }
-                    if (extra) {
-                        strncpy(g_slack_config.extra_text, extra, sizeof(g_slack_config.extra_text) - 1);
-                        g_slack_config.extra_text[sizeof(g_slack_config.extra_text) - 1] = '\0';
-                    }
-                    LeaveCriticalSection(&slack_config_lock);
-
-                    slack_config_save();
+                    notify_set_config(enabled, webhook, extra);
                     obs_data_release(json_body);
-
-                    obs_log(LOG_INFO, "dispatcher: slack config updated (enabled=%d, webhook_configured=%d)",
-                        g_slack_config.enabled, g_slack_config.webhook_url[0] != '\0');
                 } else {
                     obs_log(LOG_WARNING, "dispatcher: failed to parse slack config JSON");
                 }
@@ -1440,14 +1089,7 @@ static void handle_request(SOCKET client_socket)
                 return;
 
             } else if (strcmp(path, "/slack-test") == 0) {
-                bool configured;
-                char extra_copy[SLACK_EXTRA_TEXT_MAX];
-
-                EnterCriticalSection(&slack_config_lock);
-                configured = g_slack_config.webhook_url[0] != '\0';
-                strncpy(extra_copy, g_slack_config.extra_text, sizeof(extra_copy) - 1);
-                extra_copy[sizeof(extra_copy) - 1] = '\0';
-                LeaveCriticalSection(&slack_config_lock);
+                bool configured = notify_test();
 
                 if (!configured) {
                     const char *err_body = "{\"success\":false,\"error\":\"webhook not configured\"}";
@@ -1466,12 +1108,6 @@ static void handle_request(SOCKET client_socket)
                     closesocket(client_socket);
                     return;
                 }
-
-                char test_message[400];
-                _snprintf_s(test_message, sizeof(test_message), _TRUNCATE,
-                    ":test_tube: Signal Probe test message%s%s",
-                    extra_copy[0] ? " -- " : "", extra_copy);
-                slack_enqueue_message(test_message);
 
                 const char *ok_body = "{\"success\":true}";
                 char response[512];
@@ -1514,17 +1150,7 @@ bool dispatcher_start(void)
     InitializeCriticalSection(&dispatcher_state_lock);
     dispatcher_reset();
 
-    InitializeCriticalSection(&slack_config_lock);
-    InitializeCriticalSection(&slack_queue_lock);
-    InitializeConditionVariable(&slack_queue_cond);
-    slack_config_load();
-
-    slack_thread_running = true;
-    slack_thread_handle = (HANDLE)_beginthreadex(NULL, 0, slack_worker_thread_proc, NULL, 0, NULL);
-    if (!slack_thread_handle) {
-        obs_log(LOG_WARNING, "dispatcher: failed to start slack worker thread");
-        slack_thread_running = false;
-    }
+    notify_start();
 
     WSADATA wsa_data;
     if (WSAStartup(MAKEWORD(2, 2), &wsa_data) != 0) {
@@ -1550,26 +1176,7 @@ void dispatcher_stop(void)
     }
     WSACleanup();
 
-    if (slack_thread_handle) {
-        EnterCriticalSection(&slack_queue_lock);
-        slack_thread_running = false;
-        LeaveCriticalSection(&slack_queue_lock);
-        WakeAllConditionVariable(&slack_queue_cond);
-
-        WaitForSingleObject(slack_thread_handle, 2000);
-        CloseHandle(slack_thread_handle);
-        slack_thread_handle = NULL;
-    }
-
-    // Free any messages left queued if the thread didn't drain them in time.
-    while (slack_queue_count > 0) {
-        bfree(slack_queue[slack_queue_head]);
-        slack_queue_head = (slack_queue_head + 1) % SLACK_QUEUE_CAPACITY;
-        slack_queue_count--;
-    }
-
-    DeleteCriticalSection(&slack_queue_lock);
-    DeleteCriticalSection(&slack_config_lock);
+    notify_stop();
     DeleteCriticalSection(&dispatcher_state_lock);
 }
 
@@ -1691,13 +1298,13 @@ void dispatcher_update_detection(const char *source_name,
     // not on every frame while the alarm is held.
     if (result->freeze_detected != slot->last_freeze_alarm) {
         if (slack_wanted(slot->filter_source, "slack_freeze")) {
-            slack_notify_alarm_change(slot->source_name, "Freeze", result->freeze_detected);
+            notify_alarm(slot->source_name, "Freeze", result->freeze_detected);
         }
         slot->last_freeze_alarm = result->freeze_detected;
     }
     if (result->black_detected != slot->last_black_alarm) {
         if (slack_wanted(slot->filter_source, "slack_black")) {
-            slack_notify_alarm_change(slot->source_name, "Black", result->black_detected);
+            notify_alarm(slot->source_name, "Black", result->black_detected);
         }
         slot->last_black_alarm = result->black_detected;
     }
@@ -1739,7 +1346,7 @@ void dispatcher_update_audio_detection(const char *source_name,
 
     if (result->silence_detected != slot->last_silence_alarm) {
         if (slack_wanted(slot->filter_source, "slack_silence")) {
-            slack_notify_alarm_change(slot->source_name, "Silence", result->silence_detected);
+            notify_alarm(slot->source_name, "Silence", result->silence_detected);
         }
         slot->last_silence_alarm = result->silence_detected;
     }
