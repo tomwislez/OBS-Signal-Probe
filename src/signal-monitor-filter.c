@@ -134,7 +134,8 @@ static enum detection_pixel_format obs_format_to_detection_format(enum video_for
 	    return DETECTION_FORMAT_YUY2;
 	case VIDEO_FORMAT_UYVY:
 	    return DETECTION_FORMAT_UYVY;
-
+	case VIDEO_FORMAT_V210:
+		return DETECTION_FORMAT_V210;
 	default:
 		return DETECTION_FORMAT_UNKNOWN;
 	}

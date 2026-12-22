@@ -14,6 +14,7 @@ Video detection works with:
    - YUY2
    - YVYU,UYVY
    - RGBA, BGRA, BGRX
+   - V210
 
 Note that some sources like web browsers and screen capture do not work, as they sent their frames directly to the GPU and are not captured by the filter.
 
