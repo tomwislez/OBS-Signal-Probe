@@ -12,14 +12,19 @@
 
 #define NOTIFY_QUEUE_CAPACITY 32
 
-struct slack_config {
+struct provider_config {
     bool enabled;
-    char webhook_url[NOTIFY_URL_MAX];
-    char extra_text[NOTIFY_EXTRA_TEXT_MAX];
+    char url[NOTIFY_URL_MAX];
 };
 
-static struct slack_config g_slack_config = {0};
-static CRITICAL_SECTION slack_config_lock;
+/* Same order as enum notify_provider */
+static const struct notifier *const providers[NOTIFY_PROVIDER_COUNT] = {&slack_notifier, &teams_notifier};
+static const char *const enabled_keys[NOTIFY_PROVIDER_COUNT] = {"enabled", "teams_enabled"};
+static const char *const url_keys[NOTIFY_PROVIDER_COUNT] = {"webhook_url", "teams_webhook_url"};
+
+static struct provider_config g_providers[NOTIFY_PROVIDER_COUNT];
+static char g_extra_text[NOTIFY_EXTRA_TEXT_MAX];
+static CRITICAL_SECTION config_lock;
 
 static struct notification queue[NOTIFY_QUEUE_CAPACITY];
 static size_t queue_head = 0;
@@ -68,7 +73,7 @@ size_t json_append_escaped(char *buffer, size_t buffer_size, size_t offset, cons
     return offset;
 }
 
-static void slack_config_load(void)
+static void config_load(void)
 {
     char *path = obs_module_config_path("slack_config.json");
     if (!path) {
@@ -81,22 +86,17 @@ static void slack_config_load(void)
         return;
     }
 
-    EnterCriticalSection(&slack_config_lock);
-    g_slack_config.enabled = obs_data_get_bool(data, "enabled");
-    const char *webhook = obs_data_get_string(data, "webhook_url");
-    strncpy(g_slack_config.webhook_url, webhook ? webhook : "", sizeof(g_slack_config.webhook_url) - 1);
-    g_slack_config.webhook_url[sizeof(g_slack_config.webhook_url) - 1] = '\0';
-    const char *extra = obs_data_get_string(data, "extra_text");
-    strncpy(g_slack_config.extra_text, extra ? extra : "", sizeof(g_slack_config.extra_text) - 1);
-    g_slack_config.extra_text[sizeof(g_slack_config.extra_text) - 1] = '\0';
-    LeaveCriticalSection(&slack_config_lock);
+    for (int i = 0; i < NOTIFY_PROVIDER_COUNT; i++) {
+        bool enabled = obs_data_get_bool(data, enabled_keys[i]);
+        notify_set_config((enum notify_provider)i, &enabled, obs_data_get_string(data, url_keys[i]));
+    }
+    notify_set_extra_text(obs_data_get_string(data, "extra_text"));
 
     obs_data_release(data);
-    obs_log(LOG_INFO, "notify: loaded slack config (enabled=%d, webhook_configured=%d)",
-        g_slack_config.enabled, g_slack_config.webhook_url[0] != '\0');
+    obs_log(LOG_INFO, "notify: config loaded");
 }
 
-static void slack_config_save(void)
+void notify_save_config(void)
 {
     char *config_dir = obs_module_config_path("");
     if (config_dir) {
@@ -111,15 +111,18 @@ static void slack_config_save(void)
 
     obs_data_t *data = obs_data_create();
 
-    EnterCriticalSection(&slack_config_lock);
-    obs_data_set_bool(data, "enabled", g_slack_config.enabled);
-    obs_data_set_string(data, "webhook_url", g_slack_config.webhook_url);
-    obs_data_set_string(data, "extra_text", g_slack_config.extra_text);
-    LeaveCriticalSection(&slack_config_lock);
+    EnterCriticalSection(&config_lock);
+    for (int i = 0; i < NOTIFY_PROVIDER_COUNT; i++) {
+        obs_data_set_bool(data, enabled_keys[i], g_providers[i].enabled);
+        obs_data_set_string(data, url_keys[i], g_providers[i].url);
+    }
+    obs_data_set_string(data, "extra_text", g_extra_text);
+    LeaveCriticalSection(&config_lock);
 
     obs_data_save_json(data, file_path);
     obs_data_release(data);
     bfree(file_path);
+    obs_log(LOG_INFO, "notify: config saved");
 }
 
 static void enqueue(const struct notification *n)
@@ -142,7 +145,7 @@ static bool http_post_json(const char *url, const char *payload)
 
     wchar_t wurl[NOTIFY_URL_MAX];
     if (MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, NOTIFY_URL_MAX) <= 0) {
-        obs_log(LOG_WARNING, "notify: slack webhook URL could not be converted");
+        obs_log(LOG_WARNING, "notify: webhook URL could not be converted");
         return false;
     }
 
@@ -157,7 +160,7 @@ static bool http_post_json(const char *url, const char *payload)
     components.dwSchemeLength = (DWORD)-1;
 
     if (!WinHttpCrackUrl(wurl, 0, 0, &components)) {
-        obs_log(LOG_WARNING, "notify: could not parse slack webhook URL (%lu)", GetLastError());
+        obs_log(LOG_WARNING, "notify: could not parse webhook URL (%lu)", GetLastError());
         return false;
     }
 
@@ -195,10 +198,10 @@ static bool http_post_json(const char *url, const char *payload)
             WINHTTP_HEADER_NAME_BY_INDEX, &status_code, &size, WINHTTP_NO_HEADER_INDEX);
         success = (status_code >= 200 && status_code < 300);
         if (!success) {
-            obs_log(LOG_WARNING, "notify: slack webhook responded with status %lu", status_code);
+            obs_log(LOG_WARNING, "notify: webhook responded with status %lu", status_code);
         }
     } else {
-        obs_log(LOG_WARNING, "notify: slack webhook request failed (%lu)", GetLastError());
+        obs_log(LOG_WARNING, "notify: webhook request failed (%lu)", GetLastError());
     }
 
     WinHttpCloseHandle(request);
@@ -209,21 +212,28 @@ static bool http_post_json(const char *url, const char *payload)
 
 static void deliver(const struct notification *n)
 {
-    char url[NOTIFY_URL_MAX];
-    notify_get_config(NULL, url, sizeof(url), NULL, 0);
-    if (url[0] == '\0') {
-        obs_log(LOG_WARNING, "notify: no webhook URL configured, dropping message");
-        return;
-    }
+    for (int i = 0; i < NOTIFY_PROVIDER_COUNT; i++) {
+        const struct notifier *provider = providers[i];
+        bool enabled;
+        char url[NOTIFY_URL_MAX];
+        notify_get_config((enum notify_provider)i, &enabled, url, sizeof(url));
 
-    char payload[1536];
-    if (!slack_notifier.build_payload(n, payload, sizeof(payload))) {
-        return;
-    }
+        /* a test goes to one provider, even if it is not enabled yet */
+        bool wanted = n->only ? n->only == provider : enabled;
+        if (!wanted || url[0] == '\0') {
+            continue;
+        }
 
-    obs_log(LOG_INFO, "notify: sending %s message: %s", slack_notifier.id, payload);
-    if (!http_post_json(url, payload)) {
-        obs_log(LOG_WARNING, "notify: failed to send %s message", slack_notifier.id);
+        char payload[1536];
+        if (!provider->build_payload(n, payload, sizeof(payload))) {
+            obs_log(LOG_WARNING, "notify: could not build %s message", provider->id);
+            continue;
+        }
+
+        obs_log(LOG_INFO, "notify: sending %s message: %s", provider->id, payload);
+        if (!http_post_json(url, payload)) {
+            obs_log(LOG_WARNING, "notify: failed to send %s message", provider->id);
+        }
     }
 }
 
@@ -256,10 +266,10 @@ static unsigned __stdcall worker_thread_proc(void *param)
 
 void notify_start(void)
 {
-    InitializeCriticalSection(&slack_config_lock);
+    InitializeCriticalSection(&config_lock);
     InitializeCriticalSection(&queue_lock);
     InitializeConditionVariable(&queue_cond);
-    slack_config_load();
+    config_load();
 
     worker_running = true;
     worker_handle = (HANDLE)_beginthreadex(NULL, 0, worker_thread_proc, NULL, 0, NULL);
@@ -284,74 +294,86 @@ void notify_stop(void)
 
     queue_head = queue_tail = queue_count = 0;
     DeleteCriticalSection(&queue_lock);
-    DeleteCriticalSection(&slack_config_lock);
+    DeleteCriticalSection(&config_lock);
 }
 
-void notify_get_config(bool *enabled, char *url, size_t url_size, char *extra, size_t extra_size)
+void notify_get_config(enum notify_provider provider, bool *enabled, char *url, size_t url_size)
 {
-    EnterCriticalSection(&slack_config_lock);
+    EnterCriticalSection(&config_lock);
     if (enabled) {
-        *enabled = g_slack_config.enabled;
+        *enabled = g_providers[provider].enabled;
     }
     if (url && url_size) {
-        _snprintf_s(url, url_size, _TRUNCATE, "%s", g_slack_config.webhook_url);
+        _snprintf_s(url, url_size, _TRUNCATE, "%s", g_providers[provider].url);
     }
-    if (extra && extra_size) {
-        _snprintf_s(extra, extra_size, _TRUNCATE, "%s", g_slack_config.extra_text);
-    }
-    LeaveCriticalSection(&slack_config_lock);
+    LeaveCriticalSection(&config_lock);
 }
 
-void notify_set_config(bool enabled, const char *url, const char *extra)
+void notify_get_extra_text(char *out, size_t out_size)
 {
-    EnterCriticalSection(&slack_config_lock);
-    g_slack_config.enabled = enabled;
-    if (url && url[0] != '\0') {
-        _snprintf_s(g_slack_config.webhook_url, sizeof(g_slack_config.webhook_url), _TRUNCATE, "%s", url);
-    }
-    if (extra) {
-        _snprintf_s(g_slack_config.extra_text, sizeof(g_slack_config.extra_text), _TRUNCATE, "%s", extra);
-    }
-    LeaveCriticalSection(&slack_config_lock);
+    EnterCriticalSection(&config_lock);
+    _snprintf_s(out, out_size, _TRUNCATE, "%s", g_extra_text);
+    LeaveCriticalSection(&config_lock);
+}
 
-    slack_config_save();
-    obs_log(LOG_INFO, "notify: slack config updated (enabled=%d, webhook_configured=%d)",
-        g_slack_config.enabled, g_slack_config.webhook_url[0] != '\0');
+void notify_set_config(enum notify_provider provider, const bool *enabled, const char *url)
+{
+    EnterCriticalSection(&config_lock);
+    if (enabled) {
+        g_providers[provider].enabled = *enabled;
+    }
+    if (url && url[0] != '\0') {
+        _snprintf_s(g_providers[provider].url, sizeof(g_providers[provider].url), _TRUNCATE, "%s", url);
+    }
+    LeaveCriticalSection(&config_lock);
+}
+
+void notify_set_extra_text(const char *extra)
+{
+    EnterCriticalSection(&config_lock);
+    _snprintf_s(g_extra_text, sizeof(g_extra_text), _TRUNCATE, "%s", extra ? extra : "");
+    LeaveCriticalSection(&config_lock);
 }
 
 void notify_mask_url(const char *url, char *out, size_t out_size)
 {
+    /* also hides the path and signature of non-Slack URLs */
     slack_notifier.mask_url(url, out, out_size);
 }
 
 void notify_alarm(const char *source_name, const char *alarm_type, bool active)
 {
-    bool enabled;
-    char url[NOTIFY_URL_MAX];
-    struct notification n = {0};
-
-    notify_get_config(&enabled, url, sizeof(url), n.extra_text, sizeof(n.extra_text));
-    if (!enabled || url[0] == '\0') {
+    bool any_active = false;
+    for (int i = 0; i < NOTIFY_PROVIDER_COUNT; i++) {
+        bool enabled;
+        char url[NOTIFY_URL_MAX];
+        notify_get_config((enum notify_provider)i, &enabled, url, sizeof(url));
+        any_active |= enabled && url[0] != '\0';
+    }
+    if (!any_active) {
         return;
     }
 
+    struct notification n = {0};
+    notify_get_extra_text(n.extra_text, sizeof(n.extra_text));
     _snprintf_s(n.source_name, sizeof(n.source_name), _TRUNCATE, "%s", source_name);
     n.alarm_type = alarm_type;
     n.active = active;
     enqueue(&n);
 }
 
-bool notify_test(void)
+bool notify_test(enum notify_provider provider)
 {
     char url[NOTIFY_URL_MAX];
-    struct notification n = {0};
-
-    notify_get_config(NULL, url, sizeof(url), n.extra_text, sizeof(n.extra_text));
+    notify_get_config(provider, NULL, url, sizeof(url));
     if (url[0] == '\0') {
         return false;
     }
 
+    struct notification n = {0};
+    notify_get_extra_text(n.extra_text, sizeof(n.extra_text));
     n.is_test = true;
+    n.only = providers[provider];
     enqueue(&n);
     return true;
 }

@@ -33,7 +33,7 @@
 							<th>Audio Silence Threshold (dBFS)</th>
 							<th>Silence Duration (s)</th>
 							<th>Save Parameters</th>
-							<th>Slack</th>
+							<th>Notify</th>
 						</tr>
 					</thead>
 					<tbody id="settings-body">
@@ -41,27 +41,48 @@
 					</tbody>
 				</table>
 			</div>
-			<h2>Slack Notifications</h2>
-			<div id="slack-panel" class="slack-panel">
-				<label class="slack-row slack-checkbox-row">
-					<input type="checkbox" id="slack-enabled">
-					Enable Slack alerts
-				</label>
-				<label class="slack-row">
-					Webhook URL
-					<input type="text" id="slack-webhook" class="setting-input slack-wide-input" autocomplete="off" placeholder="Leave blank to keep the currently saved webhook">
-				</label>
-				<div class="slack-destination">
-					<div id="slack-webhook-status" class="slack-hint" aria-live="polite"></div>
-					<button type="button" id="slack-webhook-reveal" class="cancel-button" hidden>Reveal URL</button>
+			<h2>Notifications</h2>
+			<div id="notify-panel" class="slack-panel">
+				<div class="provider-block">
+					<label class="slack-row slack-checkbox-row">
+						<input type="checkbox" id="slack-enabled">
+						Enable Slack notifications
+					</label>
+					<label class="slack-row">
+						Slack webhook URL
+						<input type="text" id="slack-webhook" class="setting-input slack-wide-input" autocomplete="off" placeholder="Leave blank to keep the currently saved webhook">
+					</label>
+					<div class="slack-destination">
+						<div id="slack-webhook-status" class="slack-hint" aria-live="polite"></div>
+						<button type="button" id="slack-webhook-reveal" class="cancel-button" hidden>Reveal URL</button>
+					</div>
+					<div class="slack-buttons">
+						<button type="button" id="slack-test-button" class="cancel-button">Send Slack test message</button>
+					</div>
+				</div>
+				<div class="provider-block">
+					<label class="slack-row slack-checkbox-row">
+						<input type="checkbox" id="teams-enabled">
+						Enable Teams notifications
+					</label>
+					<label class="slack-row">
+						Teams webhook URL
+						<input type="text" id="teams-webhook" class="setting-input slack-wide-input" autocomplete="off" placeholder="Leave blank to keep the currently saved webhook">
+					</label>
+					<div class="slack-destination">
+						<div id="teams-webhook-status" class="slack-hint" aria-live="polite"></div>
+						<button type="button" id="teams-webhook-reveal" class="cancel-button" hidden>Reveal URL</button>
+					</div>
+					<div class="slack-buttons">
+						<button type="button" id="teams-test-button" class="cancel-button">Send Teams test message</button>
+					</div>
 				</div>
 				<label class="slack-row">
 					Extra message text (appended to every alert, e.g. an @mention or runbook link)
 					<input type="text" id="slack-extra-text" class="setting-input slack-wide-input" maxlength="200">
 				</label>
 				<div class="slack-buttons">
-					<button type="button" id="slack-save-button" class="action-button">Save</button>
-					<button type="button" id="slack-test-button" class="cancel-button">Send test message</button>
+					<button type="button" id="slack-save-button" class="action-button">Save notification settings</button>
 				</div>
 			</div>
 		</div>

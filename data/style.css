@@ -301,3 +301,11 @@ tr.editing {
 .settings-table td label input {
 	margin: 0;
 }
+
+.provider-block {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding-bottom: 16px;
+	border-bottom: 1px solid #333;
+}

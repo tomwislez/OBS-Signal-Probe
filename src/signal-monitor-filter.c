@@ -54,7 +54,7 @@ static obs_properties_t *signal_monitor_get_properties(void *data)
 	obs_property_t *prop;
 
 	prop = obs_properties_add_button(props, "open_dashboard", "Open Signal Monitor Dashboard...", signal_monitor_open_dashboard);
-	obs_property_set_long_description(prop, "Opens the web dashboard (http://localhost:8080/) where you can see live status for all monitored sources and configure Slack alerts.");
+	obs_property_set_long_description(prop, "Opens the web dashboard (http://localhost:8080/) where you can see live status for all monitored sources and configure Slack and Teams alerts.");
 
 	prop = obs_properties_add_int_slider(props, "black_threshold", "Black Threshold (set minimal frame luma level)", 0, 255, 1);
 	obs_property_set_long_description(prop, "All frames with a luma value lower than this setting will be treated as black.");
@@ -77,9 +77,9 @@ static obs_properties_t *signal_monitor_get_properties(void *data)
 	prop = obs_properties_add_int(props, "audio_silence_duration_seconds", "Audio Silence Duration (seconds)", 1, 60, 1);
 	obs_property_set_long_description(prop, "Set how many seconds the audio must remain below the threshold before the filter reports silence.");
 
-	obs_properties_add_bool(props, "slack_black", "Send Black alarm to Slack");
-	obs_properties_add_bool(props, "slack_freeze", "Send Freeze alarm to Slack");
-	obs_properties_add_bool(props, "slack_silence", "Send Silence alarm to Slack");
+	obs_properties_add_bool(props, "slack_black", "Send Black alarm notification");
+	obs_properties_add_bool(props, "slack_freeze", "Send Freeze alarm notification");
+	obs_properties_add_bool(props, "slack_silence", "Send Silence alarm notification");
 
 	return props;
 }

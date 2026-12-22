@@ -467,35 +467,40 @@ async function updateStatus() {
 }
 
 
-async function loadSlackConfig() {
+const PROVIDERS = [
+	{ id: 'slack', name: 'Slack', prefix: '' },
+	{ id: 'teams', name: 'Teams', prefix: 'teams_' }
+];
+
+async function loadNotifyConfig() {
 	try {
 		const res = await fetch('/slack-config', { cache: 'no-store' });
 		if (!res.ok) return;
 		const config = await res.json();
-		document.getElementById('slack-enabled').checked = !!config.enabled;
 		document.getElementById('slack-extra-text').value = config.extra_text || '';
-		const hint = document.getElementById('slack-webhook-status');
-		const revealButton = document.getElementById('slack-webhook-reveal');
-		if (config.webhook_configured) {
-			hint.dataset.maskedText = 'Current destination: ' + (config.webhook_display || 'Webhook details hidden');
+
+		PROVIDERS.forEach(function (provider) {
+			const hint = document.getElementById(provider.id + '-webhook-status');
+			const revealButton = document.getElementById(provider.id + '-webhook-reveal');
+			const configured = config[provider.prefix + 'webhook_configured'];
+
+			document.getElementById(provider.id + '-enabled').checked = !!config[provider.prefix + 'enabled'];
+			hint.dataset.maskedText = configured
+				? 'Current destination: ' + (config[provider.prefix + 'webhook_display'] || 'Webhook details hidden')
+				: 'No webhook URL saved yet.';
 			hint.textContent = hint.dataset.maskedText;
-			revealButton.hidden = false;
+			revealButton.hidden = !configured;
 			revealButton.textContent = 'Reveal URL';
 			revealButton.dataset.revealed = 'false';
-		} else {
-			hint.dataset.maskedText = 'No webhook URL saved yet.';
-			hint.textContent = hint.dataset.maskedText;
-			revealButton.hidden = true;
-			revealButton.dataset.revealed = 'false';
-		}
+		});
 	} catch (e) {
-		console.warn('[loadSlackConfig] exception', e);
+		console.warn('[loadNotifyConfig] exception', e);
 	}
 }
 
-async function toggleSlackWebhook() {
-	const button = document.getElementById('slack-webhook-reveal');
-	const hint = document.getElementById('slack-webhook-status');
+async function toggleWebhook(provider) {
+	const button = document.getElementById(provider.id + '-webhook-reveal');
+	const hint = document.getElementById(provider.id + '-webhook-status');
 	if (button.dataset.revealed === 'true') {
 		hint.textContent = hint.dataset.maskedText;
 		button.dataset.revealed = 'false';
@@ -505,14 +510,14 @@ async function toggleSlackWebhook() {
 
 	button.disabled = true;
 	try {
-		const res = await fetch('/slack-webhook', { cache: 'no-store' });
+		const res = await fetch('/' + provider.id + '-webhook', { cache: 'no-store' });
 		if (!res.ok) {
 			setStatusMessage('Unable to reveal the webhook URL.', true, 2200);
 			return;
 		}
 		const config = await res.json();
 		if (!config.webhook_url) {
-			await loadSlackConfig();
+			await loadNotifyConfig();
 			setStatusMessage('No webhook URL is currently saved.', true, 2200);
 			return;
 		}
@@ -520,23 +525,22 @@ async function toggleSlackWebhook() {
 		button.dataset.revealed = 'true';
 		button.textContent = 'Hide URL';
 	} catch (e) {
-		console.warn('[toggleSlackWebhook] exception', e);
+		console.warn('[toggleWebhook] exception', e);
 		setStatusMessage('Unable to reveal the webhook URL.', true, 2200);
 	} finally {
 		button.disabled = false;
 	}
 }
 
-async function saveSlackConfig() {
-	const enabled = document.getElementById('slack-enabled').checked;
-	const webhookInput = document.getElementById('slack-webhook');
-	const extraText = document.getElementById('slack-extra-text').value;
-
-	const payload = { enabled: enabled, extra_text: extraText };
-	const trimmedWebhook = webhookInput.value.trim();
-	if (trimmedWebhook !== '') {
-		payload.webhook_url = trimmedWebhook;
-	}
+async function saveNotifyConfig() {
+	const payload = { extra_text: document.getElementById('slack-extra-text').value };
+	PROVIDERS.forEach(function (provider) {
+		payload[provider.prefix + 'enabled'] = document.getElementById(provider.id + '-enabled').checked;
+		const url = document.getElementById(provider.id + '-webhook').value.trim();
+		if (url !== '') {
+			payload[provider.prefix + 'webhook_url'] = url;
+		}
+	});
 	try {
 		const res = await fetch('/slack-config', {
 			method: 'POST',
@@ -544,28 +548,30 @@ async function saveSlackConfig() {
 			body: JSON.stringify(payload)
 		});
 		if (!res.ok) {
-			setStatusMessage('Unable to save Slack settings.', true, 2200);
+			setStatusMessage('Unable to save notification settings.', true, 2200);
 			return;
 		}
-		webhookInput.value = '';
-		setStatusMessage('Slack settings saved.', false, 2200);
-		await loadSlackConfig();
+		PROVIDERS.forEach(function (provider) {
+			document.getElementById(provider.id + '-webhook').value = '';
+		});
+		setStatusMessage('Notification settings saved.', false, 2200);
+		await loadNotifyConfig();
 	} catch (e) {
-		console.warn('[saveSlackConfig] exception', e);
-		setStatusMessage('Slack settings save failed.', true, 2200);
+		console.warn('[saveNotifyConfig] exception', e);
+		setStatusMessage('Notification settings save failed.', true, 2200);
 	}
 }
 
-async function sendSlackTest() {
+async function sendTest(provider) {
 	try {
-		const res = await fetch('/slack-test', { method: 'POST' });
+		const res = await fetch('/' + provider.id + '-test', { method: 'POST' });
 		if (!res.ok) {
-			setStatusMessage('Test message failed -- make sure a webhook URL is saved.', true, 2600);
+			setStatusMessage('Test message failed -- make sure a ' + provider.name + ' webhook URL is saved.', true, 2600);
 			return;
 		}
-		setStatusMessage('Test message sent to Slack.', false, 2200);
+		setStatusMessage('Test message sent to ' + provider.name + '.', false, 2200);
 	} catch (e) {
-		console.warn('[sendSlackTest] exception', e);
+		console.warn('[sendTest] exception', e);
 		setStatusMessage('Test message failed.', true, 2600);
 	}
 }
@@ -573,22 +579,22 @@ async function sendSlackTest() {
 window.addEventListener('load', function () {
 	updateStatus();
 	setInterval(updateStatus, 500); // Updated to 500ms if desired
-	loadSlackConfig();
+	loadNotifyConfig();
 
 	const settingsToggle = document.getElementById('settings-toggle');
 	const saveButton = document.getElementById('slack-save-button');
-	const testButton = document.getElementById('slack-test-button');
-	const revealButton = document.getElementById('slack-webhook-reveal');
 	if (settingsToggle) {
 		settingsToggle.addEventListener('click', toggleSettingsPanel);
 	}
 	if (saveButton) {
-		saveButton.addEventListener('click', saveSlackConfig);
+		saveButton.addEventListener('click', saveNotifyConfig);
 	}
-	if (testButton) {
-		testButton.addEventListener('click', sendSlackTest);
-	}
-	if (revealButton) {
-		revealButton.addEventListener('click', toggleSlackWebhook);
-	}
+	PROVIDERS.forEach(function (provider) {
+		document.getElementById(provider.id + '-test-button').addEventListener('click', function () {
+			sendTest(provider);
+		});
+		document.getElementById(provider.id + '-webhook-reveal').addEventListener('click', function () {
+			toggleWebhook(provider);
+		});
+	});
 });

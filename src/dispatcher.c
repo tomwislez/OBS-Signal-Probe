@@ -875,27 +875,35 @@ static void handle_request(SOCKET client_socket)
                 closesocket(client_socket);
                 return;
             } else if (strcmp(path, "/slack-config") == 0) {
-                bool enabled;
-                bool configured;
-                char webhook_copy[NOTIFY_URL_MAX];
+                bool enabled, teams_enabled;
+                char url[NOTIFY_URL_MAX], teams_url[NOTIFY_URL_MAX];
+                char masked[NOTIFY_URL_MAX], teams_masked[NOTIFY_URL_MAX];
                 char extra_copy[NOTIFY_EXTRA_TEXT_MAX];
 
-                notify_get_config(&enabled, webhook_copy, sizeof(webhook_copy), extra_copy, sizeof(extra_copy));
-                configured = webhook_copy[0] != '\0';
+                notify_get_config(NOTIFY_SLACK, &enabled, url, sizeof(url));
+                notify_get_config(NOTIFY_TEAMS, &teams_enabled, teams_url, sizeof(teams_url));
+                notify_get_extra_text(extra_copy, sizeof(extra_copy));
+                notify_mask_url(url, masked, sizeof(masked));
+                notify_mask_url(teams_url, teams_masked, sizeof(teams_masked));
 
-                char masked_webhook[NOTIFY_URL_MAX];
-                notify_mask_url(webhook_copy, masked_webhook, sizeof(masked_webhook));
                 char escaped_webhook[NOTIFY_URL_MAX * 2];
-                json_append_escaped(escaped_webhook, sizeof(escaped_webhook), 0, masked_webhook);
+                json_append_escaped(escaped_webhook, sizeof(escaped_webhook), 0, masked);
+                char escaped_teams[NOTIFY_URL_MAX * 2];
+                json_append_escaped(escaped_teams, sizeof(escaped_teams), 0, teams_masked);
                 char escaped_extra[NOTIFY_EXTRA_TEXT_MAX * 2];
                 json_append_escaped(escaped_extra, sizeof(escaped_extra), 0, extra_copy);
 
-                char json[NOTIFY_URL_MAX * 2 + NOTIFY_EXTRA_TEXT_MAX * 2 + 256];
+                char json[NOTIFY_URL_MAX * 4 + NOTIFY_EXTRA_TEXT_MAX * 2 + 512];
                 int length = _snprintf_s(json, sizeof(json), _TRUNCATE,
-                    "{\"enabled\":%s,\"webhook_configured\":%s,\"webhook_display\":\"%s\",\"extra_text\":\"%s\"}",
+                    "{\"enabled\":%s,\"webhook_configured\":%s,\"webhook_display\":\"%s\","
+                    "\"teams_enabled\":%s,\"teams_webhook_configured\":%s,\"teams_webhook_display\":\"%s\","
+                    "\"extra_text\":\"%s\"}",
                     enabled ? "true" : "false",
-                    configured ? "true" : "false",
+                    url[0] ? "true" : "false",
                     escaped_webhook,
+                    teams_enabled ? "true" : "false",
+                    teams_url[0] ? "true" : "false",
+                    escaped_teams,
                     escaped_extra);
 
                 char response[sizeof(json) + 512];
@@ -906,9 +914,10 @@ static void handle_request(SOCKET client_socket)
                 }
                 closesocket(client_socket);
                 return;
-            } else if (strcmp(path, "/slack-webhook") == 0) {
+            } else if (strcmp(path, "/slack-webhook") == 0 || strcmp(path, "/teams-webhook") == 0) {
                 char webhook_copy[NOTIFY_URL_MAX];
-                notify_get_config(NULL, webhook_copy, sizeof(webhook_copy), NULL, 0);
+                notify_get_config(strcmp(path, "/teams-webhook") == 0 ? NOTIFY_TEAMS : NOTIFY_SLACK,
+                    NULL, webhook_copy, sizeof(webhook_copy));
 
                 char escaped_webhook[NOTIFY_URL_MAX * 2];
                 json_append_escaped(escaped_webhook, sizeof(escaped_webhook), 0, webhook_copy);
@@ -1056,15 +1065,21 @@ static void handle_request(SOCKET client_socket)
                 // Parse the JSON body using OBS's built-in JSON parser
                 obs_data_t *json_body = obs_data_create_from_json(body);
                 if (json_body) {
-                    bool enabled = false;
-                    const char *webhook = NULL;
-                    const char *extra = NULL;
-
-                    enabled = obs_data_get_bool(json_body, "enabled");
-                    webhook = obs_data_get_string(json_body, "webhook_url");
-                    extra = obs_data_get_string(json_body, "extra_text");
-
-                    notify_set_config(enabled, webhook, extra);
+                    /* only change what the request actually contains */
+                    if (obs_data_has_user_value(json_body, "enabled")) {
+                        bool enabled = obs_data_get_bool(json_body, "enabled");
+                        notify_set_config(NOTIFY_SLACK, &enabled, NULL);
+                    }
+                    if (obs_data_has_user_value(json_body, "teams_enabled")) {
+                        bool enabled = obs_data_get_bool(json_body, "teams_enabled");
+                        notify_set_config(NOTIFY_TEAMS, &enabled, NULL);
+                    }
+                    notify_set_config(NOTIFY_SLACK, NULL, obs_data_get_string(json_body, "webhook_url"));
+                    notify_set_config(NOTIFY_TEAMS, NULL, obs_data_get_string(json_body, "teams_webhook_url"));
+                    if (obs_data_has_user_value(json_body, "extra_text")) {
+                        notify_set_extra_text(obs_data_get_string(json_body, "extra_text"));
+                    }
+                    notify_save_config();
                     obs_data_release(json_body);
                 } else {
                     obs_log(LOG_WARNING, "dispatcher: failed to parse slack config JSON");
@@ -1088,8 +1103,8 @@ static void handle_request(SOCKET client_socket)
                 closesocket(client_socket);
                 return;
 
-            } else if (strcmp(path, "/slack-test") == 0) {
-                bool configured = notify_test();
+            } else if (strcmp(path, "/slack-test") == 0 || strcmp(path, "/teams-test") == 0) {
+                bool configured = notify_test(strcmp(path, "/teams-test") == 0 ? NOTIFY_TEAMS : NOTIFY_SLACK);
 
                 if (!configured) {
                     const char *err_body = "{\"success\":false,\"error\":\"webhook not configured\"}";
