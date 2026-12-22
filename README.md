@@ -72,7 +72,20 @@ This uses the official [OBS plugin template](https://github.com/obsproject/obs-p
      src/dispatcher.c)
    ```
 
-   Also change option(ENABLE_FRONTEND_API ... OFF) to ON.
+   Also in `CMakePresets.json`, set `ENABLE_FRONTEND_API` to `true`
+   
+   ```
+   "configurePresets": [
+       {
+         "name": "template",
+         "hidden": true,
+         "cacheVariables": {
+           "ENABLE_FRONTEND_API": true,
+           "ENABLE_QT": false
+         }
+         ...
+   ```
+
 
 5. Build from the `obs-plugintemplate` folder:
 
@@ -86,7 +99,7 @@ This uses the official [OBS plugin template](https://github.com/obsproject/obs-p
    ```
    C:\ProgramData\obs-studio\plugins\plugin-signal-probe\
        plugin-signal-probe.dll
-       data\        <- contents of the plugin-signal-probe folder
+       data\
    ```
 
 ## License
