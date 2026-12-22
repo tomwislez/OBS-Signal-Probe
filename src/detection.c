@@ -80,6 +80,7 @@ struct detection_result detection_check_frame(
 	result.black_elapsed_ns = 0;
 
 	uint32_t luma_stride = 0;
+	uint32_t luma_offset = 0;
 
 	switch (format) {
 	case DETECTION_FORMAT_I420:
@@ -91,13 +92,18 @@ struct detection_result detection_check_frame(
 		luma_stride = 2;
 		result.format_supported = true;
 		break;
+	case DETECTION_FORMAT_UYVY:
+		luma_stride = 2;
+		luma_offset = 1;
+		result.format_supported = true;
+		break;
 	default:
 		result.format_supported = false;
 		break;
 	}
 
 	if (result.format_supported) {
-		result.is_black = detection_check_black_luma(plane_data[0], plane_linesize[0], width, height, luma_stride, black_threshold, &result.luma_average);
+		result.is_black = detection_check_black_luma(plane_data[0] + luma_offset, plane_linesize[0], width, height, luma_stride, black_threshold, &result.luma_average);
 
 		if (state != NULL) {
 			if (result.is_black) {
@@ -120,7 +126,7 @@ struct detection_result detection_check_frame(
 
 		if (previous_plane_data != NULL) {
 			result.freeze_check_valid = true;
-			result.frames_match = detection_frames_match(plane_data[0], previous_plane_data[0], plane_linesize[0], width, height, luma_stride, freeze_pixel_diff_threshold, freeze_match_percent, &result.freeze_mad);
+			result.frames_match = detection_frames_match(plane_data[0] + luma_offset, previous_plane_data[0] + luma_offset, plane_linesize[0], width, height, luma_stride, freeze_pixel_diff_threshold, freeze_match_percent, &result.freeze_mad);
 
 			if (result.frames_match) {
 				if (state == NULL) {

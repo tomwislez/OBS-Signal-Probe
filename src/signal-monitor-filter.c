@@ -123,8 +123,11 @@ static enum detection_pixel_format obs_format_to_detection_format(enum video_for
 		return DETECTION_FORMAT_RGBA;
 	case VIDEO_FORMAT_BGRA:
 		return DETECTION_FORMAT_BGRA;
+	case VIDEO_FORMAT_YVYU:
     case VIDEO_FORMAT_YUY2:
 	    return DETECTION_FORMAT_YUY2;
+	case VIDEO_FORMAT_UYVY:
+	    return DETECTION_FORMAT_UYVY; 
 	default:
 		return DETECTION_FORMAT_UNKNOWN;
 	}
@@ -245,7 +248,7 @@ static struct obs_source_frame *signal_monitor_filter_video(void *data, struct o
 	const uint8_t *previous_plane_data[DETECTION_MAX_PLANES] = {0};
 	const uint8_t **previous_ptr = NULL;
 
-	if (filter_data->has_previous_frame) {
+	if (filter_data->has_previous_frame && filter_data->previous_frame_size[0] == frame->linesize[0] * frame->height) {
 		for (size_t i = 0; i < DETECTION_MAX_PLANES; i++) {
 			previous_plane_data[i] = filter_data->previous_frame_data[i];
 		}
