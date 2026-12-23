@@ -1,5 +1,6 @@
 #include "dispatcher.h"
 #include "notify.h"
+#include "config.h"
 #include <obs-module.h>
 #include <plugin-support.h>
 #include <util/platform.h>
@@ -13,7 +14,7 @@
 
 #pragma comment(lib, "ws2_32.lib")
 
-#define DISPATCHER_PORT "8080"
+#define DISPATCHER_DEFAULT_PORT 8080
 #define DISPATCHER_MAX_SOURCES 16
 
 
@@ -56,6 +57,7 @@ struct dispatcher_settings_update_task {
 static CRITICAL_SECTION dispatcher_state_lock;
 
 static SOCKET server_socket = INVALID_SOCKET;
+static int g_port = DISPATCHER_DEFAULT_PORT;
 static struct dispatcher_source_state dispatcher_sources[DISPATCHER_MAX_SOURCES] = {0};
 
 static void dispatcher_reset(void)
@@ -255,7 +257,7 @@ static struct dispatcher_source_state *dispatcher_get_or_create_slot(const char 
     return NULL;
 }
 
-static bool slack_wanted(obs_source_t *filter_source, const char *key)
+static bool notify_wanted(obs_source_t *filter_source, const char *key)
 {
     obs_data_t *settings = obs_source_get_settings(filter_source);
     bool wanted = obs_data_get_bool(settings, key);
@@ -307,7 +309,7 @@ static void build_json(char *buffer, size_t buffer_size)
                 "\"freeze_match_percent\":%u,\"freeze_duration_seconds\":%llu,\"black_duration_seconds\":%llu,"
                 "\"audio_valid\":%s,\"audio_level_dbfs\":%.1f,\"is_silent\":%s,\"silence_detected\":%s,"
                 "\"silence_elapsed_ns\":%llu,\"audio_silence_threshold_dbfs\":%d,\"audio_silence_duration_seconds\":%llu,"
-                "\"slack_freeze\":%s,\"slack_black\":%s,\"slack_silence\":%s}",
+                "\"notify_freeze\":%s,\"notify_black\":%s,\"notify_silence\":%s}",
                 (offset > 1) ? "," : "",
                 src->source_name,
                 format_name,
@@ -331,9 +333,9 @@ static void build_json(char *buffer, size_t buffer_size)
                 src->audio_result.silence_elapsed_ns,
                 src->audio_silence_threshold_dbfs,
                 src->audio_silence_duration_seconds,
-                slack_wanted(src->filter_source, "slack_freeze") ? "true" : "false",
-                slack_wanted(src->filter_source, "slack_black") ? "true" : "false",
-                slack_wanted(src->filter_source, "slack_silence") ? "true" : "false");
+                notify_wanted(src->filter_source, "notify_freeze") ? "true" : "false",
+                notify_wanted(src->filter_source, "notify_black") ? "true" : "false",
+                notify_wanted(src->filter_source, "notify_silence") ? "true" : "false");
         }
     }
     if (offset < buffer_size - 1) {
@@ -489,7 +491,7 @@ static bool validate_setting_value(const char *setting_name, int value)
     if (strcmp(setting_name, "audio_silence_duration_seconds") == 0) {
         return value >= 1 && value <= 60;
     }
-    if (strncmp(setting_name, "slack_", 6) == 0) {
+    if (strncmp(setting_name, "notify_", 7) == 0) {
         return value == 0 || value == 1;
     }
     return false;
@@ -527,7 +529,7 @@ static void dispatcher_apply_settings_update(void *param)
             obs_data_set_int(updated_settings, "audio_silence_threshold_dbfs", task->setting_value);
         } else if (strcmp(task->setting_name, "audio_silence_duration_seconds") == 0) {
             obs_data_set_int(updated_settings, "audio_silence_duration_seconds", task->setting_value);
-        } else if (strncmp(task->setting_name, "slack_", 6) == 0) {
+        } else if (strncmp(task->setting_name, "notify_", 7) == 0) {
             obs_data_set_bool(updated_settings, task->setting_name, task->setting_value != 0); 
         }
     }
@@ -874,7 +876,7 @@ static void handle_request(SOCKET client_socket)
                 }
                 closesocket(client_socket);
                 return;
-            } else if (strcmp(path, "/slack-config") == 0) {
+            } else if (strcmp(path, "/notify-config") == 0) {
                 bool enabled, teams_enabled;
                 char url[NOTIFY_URL_MAX], teams_url[NOTIFY_URL_MAX];
                 char masked[NOTIFY_URL_MAX], teams_masked[NOTIFY_URL_MAX];
@@ -1016,14 +1018,14 @@ static void handle_request(SOCKET client_socket)
                         settings_key = "audio_silence_duration_seconds";
                         slot->audio_silence_duration_seconds = (uint64_t)value;
                         should_update = true;
-                    } else if (strcmp(setting_name, "slack_freeze") == 0) {
-                        settings_key = "slack_freeze";
+                    } else if (strcmp(setting_name, "notify_freeze") == 0) {
+                        settings_key = "notify_freeze";
                         should_update = true;
-                    } else if (strcmp(setting_name, "slack_black") == 0) {
-                        settings_key = "slack_black";
+                    } else if (strcmp(setting_name, "notify_black") == 0) {
+                        settings_key = "notify_black";
                         should_update = true;
-                    } else if (strcmp(setting_name, "slack_silence") == 0) {
-                        settings_key = "slack_silence";
+                    } else if (strcmp(setting_name, "notify_silence") == 0) {
+                        settings_key = "notify_silence";
                         should_update = true;
                     }
 
@@ -1054,7 +1056,7 @@ static void handle_request(SOCKET client_socket)
                 closesocket(client_socket);
                 return;
 
-            } else if (strcmp(path, "/slack-config") == 0) {
+            } else if (strcmp(path, "/notify-config") == 0) {
                 char *body = strstr(request, "\r\n\r\n");
                 if (!body) {
                     closesocket(client_socket);
@@ -1082,7 +1084,7 @@ static void handle_request(SOCKET client_socket)
                     notify_save_config();
                     obs_data_release(json_body);
                 } else {
-                    obs_log(LOG_WARNING, "dispatcher: failed to parse slack config JSON");
+                    obs_log(LOG_WARNING, "dispatcher: failed to parse notification config JSON");
                 }
 
                 // Send response
@@ -1160,6 +1162,27 @@ static void handle_request(SOCKET client_socket)
     closesocket(client_socket);
 }
 
+static void settings_load(void)
+{
+    obs_data_t *data = config_open();
+    obs_data_set_default_int(data, "port", DISPATCHER_DEFAULT_PORT);
+
+    long long port = obs_data_get_int(data, "port");
+    if (port < 1 || port > 65535) {
+        obs_log(LOG_WARNING, "dispatcher: invalid port %lld, using %d", port, DISPATCHER_DEFAULT_PORT);
+        port = DISPATCHER_DEFAULT_PORT;
+    }
+    g_port = (int)port;
+
+    /* Write the key once, so users have something to edit */
+    if (!obs_data_has_user_value(data, "port")) {
+        obs_data_set_int(data, "port", g_port);
+        config_write(data);
+    }
+
+    obs_data_release(data);
+}
+
 bool dispatcher_start(void)
 {
     InitializeCriticalSection(&dispatcher_state_lock);
@@ -1173,13 +1196,17 @@ bool dispatcher_start(void)
         return false;
     }
 
-    server_socket = make_listen_socket(DISPATCHER_PORT);
+    settings_load();
+    char port[8];
+    _snprintf_s(port, sizeof(port), _TRUNCATE, "%d", g_port);
+    server_socket = make_listen_socket(port);
+    
     if (server_socket == INVALID_SOCKET) {
         WSACleanup();
         return false;
     }
 
-    obs_log(LOG_INFO, "dispatcher: webserver listening on http://localhost:%s/", DISPATCHER_PORT);
+    obs_log(LOG_INFO, "dispatcher: webserver listening on http://localhost:%d/", g_port);
     return true;
 }
 
@@ -1309,16 +1336,16 @@ void dispatcher_update_detection(const char *source_name,
     slot->freeze_duration_seconds = freeze_duration_seconds;
     slot->black_duration_seconds = black_duration_seconds;
 
-    // Only message Slack on the edge (alarm just started / just cleared),
+    // Only message Slack/Teams etc on the edge (alarm just started / just cleared),
     // not on every frame while the alarm is held.
     if (result->freeze_detected != slot->last_freeze_alarm) {
-        if (slack_wanted(slot->filter_source, "slack_freeze")) {
+        if (notify_wanted(slot->filter_source, "notify_freeze")) {
             notify_alarm(slot->source_name, "Freeze", result->freeze_detected);
         }
         slot->last_freeze_alarm = result->freeze_detected;
     }
     if (result->black_detected != slot->last_black_alarm) {
-        if (slack_wanted(slot->filter_source, "slack_black")) {
+        if (notify_wanted(slot->filter_source, "notify_black")) {
             notify_alarm(slot->source_name, "Black", result->black_detected);
         }
         slot->last_black_alarm = result->black_detected;
@@ -1360,7 +1387,7 @@ void dispatcher_update_audio_detection(const char *source_name,
     slot->audio_silence_duration_seconds = silence_duration_seconds;
 
     if (result->silence_detected != slot->last_silence_alarm) {
-        if (slack_wanted(slot->filter_source, "slack_silence")) {
+        if (notify_wanted(slot->filter_source, "notify_silence")) {
             notify_alarm(slot->source_name, "Silence", result->silence_detected);
         }
         slot->last_silence_alarm = result->silence_detected;

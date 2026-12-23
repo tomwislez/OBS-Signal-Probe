@@ -77,9 +77,9 @@ static obs_properties_t *signal_monitor_get_properties(void *data)
 	prop = obs_properties_add_int(props, "audio_silence_duration_seconds", "Audio Silence Duration (seconds)", 1, 60, 1);
 	obs_property_set_long_description(prop, "Set how many seconds the audio must remain below the threshold before the filter reports silence.");
 
-	obs_properties_add_bool(props, "slack_black", "Send Black alarm notification");
-	obs_properties_add_bool(props, "slack_freeze", "Send Freeze alarm notification");
-	obs_properties_add_bool(props, "slack_silence", "Send Silence alarm notification");
+	obs_properties_add_bool(props, "notify_black", "Send Black alarm notification");
+	obs_properties_add_bool(props, "notify_freeze", "Send Freeze alarm notification");
+	obs_properties_add_bool(props, "notify_silence", "Send Silence alarm notification");
 
 	return props;
 }
@@ -93,9 +93,9 @@ static void signal_monitor_get_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "freeze_detection_duration_seconds", 5);
     obs_data_set_default_int(settings, "audio_silence_threshold_dbfs", -60);
     obs_data_set_default_int(settings, "audio_silence_duration_seconds", 5);
-	obs_data_set_default_bool(settings, "slack_black", true);
-	obs_data_set_default_bool(settings, "slack_freeze", true);
-	obs_data_set_default_bool(settings, "slack_silence", true);
+	obs_data_set_default_bool(settings, "notify_black", true);
+	obs_data_set_default_bool(settings, "notify_freeze", true);
+	obs_data_set_default_bool(settings, "notify_silence", true);
 }
 
 static void signal_monitor_update(void *data, obs_data_t *settings)

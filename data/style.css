@@ -229,7 +229,7 @@ tr.editing {
 	white-space: nowrap;
 }
 
-.slack-panel {
+.notify-panel {
 	background: #1e1e1e;
 	border: 1px solid #333;
 	border-radius: 4px;
@@ -239,7 +239,7 @@ tr.editing {
 	gap: 12px;
 }
 
-.slack-row {
+.notify-row {
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
@@ -247,38 +247,38 @@ tr.editing {
 	color: #d0d0d0;
 }
 
-.slack-checkbox-row {
+.notify-checkbox-row {
 	flex-direction: row;
 	align-items: center;
 	gap: 8px;
 }
 
-.slack-wide-input {
+.notify-wide-input {
 	width: 100%;
 	max-width: 480px;
 	box-sizing: border-box;
 }
 
-.slack-hint {
+.notify-hint {
 	font-size: 0.85em;
 	color: #9a9a9a;
 	margin-top: -6px;
 	overflow-wrap: anywhere;
 }
 
-.slack-destination {
+.notify-destination {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 8px;
 }
 
-.slack-destination .slack-hint {
+.notify-destination .notify-hint {
 	flex: 1 1 400px;
 	margin-top: 0;
 }
 
-.slack-buttons {
+.notify-buttons {
 	display: flex;
 	gap: 8px;
 }

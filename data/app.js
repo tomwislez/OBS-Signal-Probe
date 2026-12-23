@@ -404,19 +404,19 @@ async function updateStatus() {
 				actionCell.appendChild(cancelButton);
 				settingsRow.appendChild(actionCell);
 
-				const slackCell = document.createElement('td');
+				const notifyCell = document.createElement('td');
 				for (const name of ['freeze', 'black', 'silence']) {
 					const label = document.createElement('label');
 					const box = document.createElement('input');
 					box.type = 'checkbox';
-					box.dataset.slack = 'slack_' + name;
+					box.dataset.notify = 'notify_' + name;
 					box.addEventListener('change', function () {
-						saveSetting(src.source, box.dataset.slack, box.checked ? 1 : 0);
+						saveSetting(src.source, box.dataset.notify, box.checked ? 1 : 0);
 					});
 					label.append(box, ' ' + name + ' ');
-					slackCell.appendChild(label);
+					notifyCell.appendChild(label);
 				}
-				settingsRow.appendChild(slackCell);
+				settingsRow.appendChild(notifyCell);
 				
 
 				settingsRow.addEventListener('input', function (event) {
@@ -438,8 +438,8 @@ async function updateStatus() {
 
 			}
 
-			settingsRow.querySelectorAll('input[data-slack]').forEach(function (box) {
-				box.checked = src[box.dataset.slack];
+			settingsRow.querySelectorAll('input[data-notify]').forEach(function (box) {
+				box.checked = src[box.dataset.notify];
 			});
 
 			settingsBody.appendChild(settingsRow);
@@ -474,10 +474,10 @@ const PROVIDERS = [
 
 async function loadNotifyConfig() {
 	try {
-		const res = await fetch('/slack-config', { cache: 'no-store' });
+		const res = await fetch('/notify-config', { cache: 'no-store' });
 		if (!res.ok) return;
 		const config = await res.json();
-		document.getElementById('slack-extra-text').value = config.extra_text || '';
+		document.getElementById('notify-extra-text').value = config.extra_text || '';
 
 		PROVIDERS.forEach(function (provider) {
 			const hint = document.getElementById(provider.id + '-webhook-status');
@@ -533,7 +533,7 @@ async function toggleWebhook(provider) {
 }
 
 async function saveNotifyConfig() {
-	const payload = { extra_text: document.getElementById('slack-extra-text').value };
+	const payload = { extra_text: document.getElementById('notify-extra-text').value };
 	PROVIDERS.forEach(function (provider) {
 		payload[provider.prefix + 'enabled'] = document.getElementById(provider.id + '-enabled').checked;
 		const url = document.getElementById(provider.id + '-webhook').value.trim();
@@ -542,7 +542,7 @@ async function saveNotifyConfig() {
 		}
 	});
 	try {
-		const res = await fetch('/slack-config', {
+		const res = await fetch('/notify-config', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(payload)
@@ -582,7 +582,7 @@ window.addEventListener('load', function () {
 	loadNotifyConfig();
 
 	const settingsToggle = document.getElementById('settings-toggle');
-	const saveButton = document.getElementById('slack-save-button');
+	const saveButton = document.getElementById('notify-save-button');
 	if (settingsToggle) {
 		settingsToggle.addEventListener('click', toggleSettingsPanel);
 	}

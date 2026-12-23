@@ -1,4 +1,5 @@
 #include "notify.h"
+#include "config.h"
 #include <obs-module.h>
 #include <plugin-support.h>
 #include <util/platform.h>
@@ -75,16 +76,7 @@ size_t json_append_escaped(char *buffer, size_t buffer_size, size_t offset, cons
 
 static void config_load(void)
 {
-    char *path = obs_module_config_path("slack_config.json");
-    if (!path) {
-        return;
-    }
-
-    obs_data_t *data = obs_data_create_from_json_file(path);
-    bfree(path);
-    if (!data) {
-        return;
-    }
+    obs_data_t *data = config_open();
 
     for (int i = 0; i < NOTIFY_PROVIDER_COUNT; i++) {
         bool enabled = obs_data_get_bool(data, enabled_keys[i]);
@@ -98,18 +90,8 @@ static void config_load(void)
 
 void notify_save_config(void)
 {
-    char *config_dir = obs_module_config_path("");
-    if (config_dir) {
-        os_mkdirs(config_dir);
-        bfree(config_dir);
-    }
-
-    char *file_path = obs_module_config_path("slack_config.json");
-    if (!file_path) {
-        return;
-    }
-
-    obs_data_t *data = obs_data_create();
+    
+    obs_data_t *data = config_open();
 
     EnterCriticalSection(&config_lock);
     for (int i = 0; i < NOTIFY_PROVIDER_COUNT; i++) {
@@ -119,9 +101,8 @@ void notify_save_config(void)
     obs_data_set_string(data, "extra_text", g_extra_text);
     LeaveCriticalSection(&config_lock);
 
-    obs_data_save_json(data, file_path);
+    config_write(data);
     obs_data_release(data);
-    bfree(file_path);
     obs_log(LOG_INFO, "notify: config saved");
 }
 

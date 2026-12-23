@@ -7,7 +7,7 @@
 </head>
 <body>
 	<header class="dashboard-header">
-		<button type="button" id="settings-toggle" class="settings-toggle" aria-label="Hide settings" aria-expanded="true" aria-controls="settings-panel" title="Hide settings">
+		<button type="button" id="settings-toggle" class="settings-toggle" aria-label="Show settings" aria-expanded="false" aria-controls="settings-panel" title="Show settings">
 			<svg viewBox="0 0 24 24" aria-hidden="true">
 				<path d="M19.14 12.94a7.5 7.5 0 0 0 .05-.94c0-.32-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.2 7.2 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.23-1.14.55-1.63.94l-2.39-.96a.5.5 0 0 0-.61.22L2.62 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.5 7.5 0 0 0-.05.94c0 .32.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .61.22l2.39-.96c.49.39 1.04.71 1.63.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54c.59-.23 1.14-.55 1.63-.94l2.39.96a.5.5 0 0 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/>
 			</svg>
@@ -17,7 +17,7 @@
 	<div id="offline-banner" class="offline-banner hidden">OBS is not connected. Is it running?</div>
 	<div id="status-message" class="status-message hidden" role="status" aria-live="polite">Loading monitor data…</div>
 
-	<section id="settings-panel" class="settings-panel is-collapsed" aria-hidden="false">
+	<section id="settings-panel" class="settings-panel is-collapsed" aria-hidden="true" inert>
 		<div class="settings-panel-content">
 			<h2>Settings</h2>
 			<div class="table-scroll">
@@ -42,47 +42,47 @@
 				</table>
 			</div>
 			<h2>Notifications</h2>
-			<div id="notify-panel" class="slack-panel">
+			<div id="notify-panel" class="notify-panel">
 				<div class="provider-block">
-					<label class="slack-row slack-checkbox-row">
+					<label class="notify-row notify-checkbox-row">
 						<input type="checkbox" id="slack-enabled">
 						Enable Slack notifications
 					</label>
-					<label class="slack-row">
+					<label class="notify-row">
 						Slack webhook URL
-						<input type="text" id="slack-webhook" class="setting-input slack-wide-input" autocomplete="off" placeholder="Leave blank to keep the currently saved webhook">
+						<input type="text" id="slack-webhook" class="setting-input notify-wide-input" autocomplete="off" placeholder="Leave blank to keep the currently saved webhook">
 					</label>
-					<div class="slack-destination">
-						<div id="slack-webhook-status" class="slack-hint" aria-live="polite"></div>
+					<div class="notify-destination">
+						<div id="slack-webhook-status" class="notify-hint" aria-live="polite"></div>
 						<button type="button" id="slack-webhook-reveal" class="cancel-button" hidden>Reveal URL</button>
 					</div>
-					<div class="slack-buttons">
+					<div class="notify-buttons">
 						<button type="button" id="slack-test-button" class="cancel-button">Send Slack test message</button>
 					</div>
 				</div>
 				<div class="provider-block">
-					<label class="slack-row slack-checkbox-row">
+					<label class="notify-row notify-checkbox-row">
 						<input type="checkbox" id="teams-enabled">
 						Enable Teams notifications
 					</label>
-					<label class="slack-row">
+					<label class="notify-row">
 						Teams webhook URL
-						<input type="text" id="teams-webhook" class="setting-input slack-wide-input" autocomplete="off" placeholder="Leave blank to keep the currently saved webhook">
+						<input type="text" id="teams-webhook" class="setting-input notify-wide-input" autocomplete="off" placeholder="Leave blank to keep the currently saved webhook">
 					</label>
-					<div class="slack-destination">
-						<div id="teams-webhook-status" class="slack-hint" aria-live="polite"></div>
+					<div class="notify-destination">
+						<div id="teams-webhook-status" class="notify-hint" aria-live="polite"></div>
 						<button type="button" id="teams-webhook-reveal" class="cancel-button" hidden>Reveal URL</button>
 					</div>
-					<div class="slack-buttons">
+					<div class="notify-buttons">
 						<button type="button" id="teams-test-button" class="cancel-button">Send Teams test message</button>
 					</div>
 				</div>
-				<label class="slack-row">
+				<label class="notify-row">
 					Extra message text (appended to every alert, e.g. an @mention or runbook link)
-					<input type="text" id="slack-extra-text" class="setting-input slack-wide-input" maxlength="200">
+					<input type="text" id="notify-extra-text" class="setting-input notify-wide-input" maxlength="200">
 				</label>
-				<div class="slack-buttons">
-					<button type="button" id="slack-save-button" class="action-button">Save notification settings</button>
+				<div class="notify-buttons">
+					<button type="button" id="notify-save-button" class="action-button">Save notification settings</button>
 				</div>
 			</div>
 		</div>
