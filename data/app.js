@@ -55,22 +55,6 @@ function toggleSettingsPanel() {
 	button.title = label;
 }
 
-function setStatusMessage(message, isError, autoHideMs) {
-	const statusMessage = document.getElementById('status-message');
-	if (!statusMessage) {
-		return;
-	}
-	statusMessage.textContent = message;
-	statusMessage.classList.toggle('error', !!isError);
-	statusMessage.classList.remove('hidden');
-	if (autoHideMs !== undefined) {
-		window.clearTimeout(statusMessage.hideTimer);
-		statusMessage.hideTimer = window.setTimeout(function () {
-			statusMessage.classList.add('hidden');
-		}, autoHideMs);
-	}
-}
-
 async function saveSetting(sourceName, settingName, value) {
 	try {
 		const payload = JSON.stringify({ source: sourceName, setting: settingName, value: value });
@@ -224,24 +208,59 @@ function setConnected(connected) {
 }
 
 
-let alarmShown = false;
+const toasts = new Map();
+
+function showToast(key, message, isError, autoHideMs) {
+	let toast = toasts.get(key);
+	if (!toast) {
+		toast = document.createElement('div');
+		toasts.set(key, toast);
+		document.getElementById('toast-stack').prepend(toast);
+	}
+	toast.className = isError ? 'toast error' : 'toast';
+	toast.textContent = message;
+	window.clearTimeout(toast.hideTimer);
+	if (autoHideMs !== undefined) {
+		toast.hideTimer = window.setTimeout(function () { removeToast(key); }, autoHideMs);
+	}
+}
+
+function removeToast(key) {
+	const toast = toasts.get(key);
+	if (toast) {
+		window.clearTimeout(toast.hideTimer);
+		toast.remove();
+		toasts.delete(key);
+	}
+}
+
+function setStatusMessage(message, isError, autoHideMs) {
+	showToast(message, message, isError, autoHideMs);
+}
+
+let previousAlarms = new Set();
+
 function showAlarms(sources) {
-	const alarms = [];
+	const currentAlarms = new Set();
+
 	for (const src of sources) {
-		if (src.freeze_detected) alarms.push(src.source + ': Freeze');
-		if (src.black_detected) alarms.push(src.source + ': Black');
-		if (src.audio_valid && src.silence_detected) alarms.push(src.source + ': Silence');
+		const checks = {
+			Freeze: src.freeze_detected,
+			Black: src.black_detected,
+			Silence: src.audio_valid && src.silence_detected
+		};
+
+		for (const [type, active] of Object.entries(checks)) {
+			const key = 'alarm:' + src.source + ':' + type;
+			if (active) currentAlarms.add(key);
+			if (!!active === previousAlarms.has(key)) continue; // no change
+
+			removeToast(key); // so the new one appears on top
+			showToast(key, src.source + ': ' + type + (active ? ' alarm' : ' cleared'), !!active, 5000);
+		}
 	}
 
-	const message = document.getElementById('status-message');
-	if (alarms.length > 0) {
-		window.clearTimeout(message.hideTimer); // stop an older message from hiding the alarm
-		setStatusMessage('ALARM: ' + alarms.join(' | '), true);
-		alarmShown = true;
-	} else if (alarmShown) {
-		message.classList.add('hidden');
-		alarmShown = false;
-	}
+	previousAlarms = currentAlarms;
 }
 
 
@@ -461,7 +480,6 @@ async function updateStatus() {
 		}
 	} catch (e) {
 		setConnected(false);
-		showAlarms([]);
 		console.warn(e);
 	}
 }

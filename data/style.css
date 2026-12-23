@@ -132,28 +132,18 @@ td {
 	border-left: 3px solid #666;
 }
 
-.status-message {
-	position: fixed;
-	top: 16px;
-	right: 16px;
-	z-index: 1000;
-	width: 420px;
-	max-width: calc(100vw - 32px);
-	box-sizing: border-box;
-	margin: 0;
-	padding: 8px 12px;
-	background: #2a2a2a;
-	border: 1px solid #444;
-	border-radius: 4px;
-	color: #d3d3d3;
-	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+.toast-stack {
+	position: fixed; top: 16px; right: 16px; z-index: 1000;
+	width: 420px; max-width: calc(100vw - 32px);
+	display: flex; flex-direction: column; gap: 8px;
 	pointer-events: none;
 }
-
-.status-message.error {
-	color: #ffb4b4;
-	border-color: #8b3f3f;
+.toast {
+	padding: 8px 12px; background: #2a2a2a; color: #d3d3d3;
+	border: 1px solid #444; border-radius: 4px;
+	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
+.toast.error { color: #ffb4b4; border-color: #8b3f3f; }
 
 .setting-input {
 	width: 85%;
