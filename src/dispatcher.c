@@ -119,7 +119,7 @@ static SOCKET make_listen_socket(const char *port)
     }
 
     int opt = 1;
-    setsockopt(listen_socket, SOL_SOCKET, SO_REUSEADDR, (const char *)&opt, sizeof(opt));
+    setsockopt(listen_socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&opt, sizeof(opt));
 
     if (bind(listen_socket, result->ai_addr, (int)result->ai_addrlen) == SOCKET_ERROR) {
         obs_log(LOG_WARNING, "dispatcher: bind failed: %d", WSAGetLastError());
@@ -916,25 +916,6 @@ static void handle_request(SOCKET client_socket)
                 }
                 closesocket(client_socket);
                 return;
-            } else if (strcmp(path, "/slack-webhook") == 0 || strcmp(path, "/teams-webhook") == 0) {
-                char webhook_copy[NOTIFY_URL_MAX];
-                notify_get_config(strcmp(path, "/teams-webhook") == 0 ? NOTIFY_TEAMS : NOTIFY_SLACK,
-                    NULL, webhook_copy, sizeof(webhook_copy));
-
-                char escaped_webhook[NOTIFY_URL_MAX * 2];
-                json_append_escaped(escaped_webhook, sizeof(escaped_webhook), 0, webhook_copy);
-                char json[NOTIFY_URL_MAX * 2 + 32];
-                int length = _snprintf_s(json, sizeof(json), _TRUNCATE,
-                    "{\"webhook_url\":\"%s\"}", escaped_webhook);
-
-                char response[sizeof(json) + 512];
-                int resp_len = _snprintf_s(response, sizeof(response), _TRUNCATE, RESPONSE_JSON_TEMPLATE,
-                    (size_t)length, json);
-                if (resp_len > 0) {
-                    send(client_socket, response, resp_len, 0);
-                }
-                closesocket(client_socket);
-                return;
             }
         } else if (strcmp(method, "POST") == 0) {
             if (strcmp(path, "/settings") == 0) {
@@ -1181,6 +1162,13 @@ static void settings_load(void)
     }
 
     obs_data_release(data);
+}
+
+const char *dispatcher_get_dashboard_url(void)
+{
+    static char url[64];
+    _snprintf_s(url, sizeof(url), _TRUNCATE, "http://localhost:%d/", g_port);
+    return url;
 }
 
 bool dispatcher_start(void)
