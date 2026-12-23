@@ -347,6 +347,40 @@ static void build_json(char *buffer, size_t buffer_size)
     LeaveCriticalSection(&dispatcher_state_lock);
 }
 
+static void build_alarms_json(char *buffer, size_t buffer_size)
+{
+    char sources[8192] = "";
+    size_t offset = 0;
+    bool any = false;
+
+    EnterCriticalSection(&dispatcher_state_lock);
+    for (size_t i = 0; i < DISPATCHER_MAX_SOURCES; i++) {
+        const struct dispatcher_source_state *src = &dispatcher_sources[i];
+        if (!src->active) {
+            continue;
+        }
+
+        bool freeze = src->result.freeze_detected;
+        bool black = src->result.black_detected;
+        bool silence = src->audio_result.valid && src->audio_result.silence_detected;
+        any = any || freeze || black || silence;
+
+        char name[sizeof(src->source_name) * 2];
+        json_append_escaped(name, sizeof(name), 0, src->source_name);
+
+        offset += _snprintf_s(sources + offset, sizeof(sources) - offset, _TRUNCATE,
+            "%s\"%s\":{\"freeze\":%s,\"black\":%s,\"silence\":%s}",
+            offset ? "," : "", name,
+            freeze ? "true" : "false",
+            black ? "true" : "false",
+            silence ? "true" : "false");
+    }
+    LeaveCriticalSection(&dispatcher_state_lock);
+
+    _snprintf_s(buffer, buffer_size, _TRUNCATE, "{\"any\":%s,\"sources\":{%s}}",
+        any ? "true" : "false", sources);
+}
+
 static bool extract_json_string(const char *body, const char *key, char *out, size_t out_size)
 {
     if (!body || !key || !out || out_size == 0) {
@@ -870,6 +904,18 @@ static void handle_request(SOCKET client_socket)
             } else if (strcmp(path, "/status") == 0) {
                 char json[16384];
                 build_json(json, sizeof(json));
+                size_t content_len = strlen(json);
+                char response[sizeof(json) + 512];
+                int length = _snprintf_s(response, sizeof(response), _TRUNCATE,
+                    RESPONSE_JSON_TEMPLATE, content_len, json);
+                if (length > 0) {
+                    send(client_socket, response, length, 0);
+                }
+                closesocket(client_socket);
+                return;
+            } else if (strcmp(path, "/alarms") == 0) {
+                char json[9000];
+                build_alarms_json(json, sizeof(json));
                 size_t content_len = strlen(json);
                 char response[sizeof(json) + 512];
                 int length = _snprintf_s(response, sizeof(response), _TRUNCATE,
