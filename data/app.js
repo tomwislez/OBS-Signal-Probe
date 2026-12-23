@@ -499,56 +499,21 @@ async function loadNotifyConfig() {
 
 		PROVIDERS.forEach(function (provider) {
 			const hint = document.getElementById(provider.id + '-webhook-status');
-			const revealButton = document.getElementById(provider.id + '-webhook-reveal');
 			const configured = config[provider.prefix + 'webhook_configured'];
 
 			document.getElementById(provider.id + '-enabled').checked = !!config[provider.prefix + 'enabled'];
 			hint.dataset.maskedText = configured
 				? 'Current destination: ' + (config[provider.prefix + 'webhook_display'] || 'Webhook details hidden')
 				: 'No webhook URL saved yet.';
-			hint.textContent = hint.dataset.maskedText;
-			revealButton.hidden = !configured;
-			revealButton.textContent = 'Reveal URL';
-			revealButton.dataset.revealed = 'false';
+			hint.textContent = configured
+				? 'Current destination: ' + (config[provider.prefix + 'webhook_display'] || 'Webhook details hidden')
+				: 'No webhook URL saved yet.';
 		});
 	} catch (e) {
 		console.warn('[loadNotifyConfig] exception', e);
 	}
 }
 
-async function toggleWebhook(provider) {
-	const button = document.getElementById(provider.id + '-webhook-reveal');
-	const hint = document.getElementById(provider.id + '-webhook-status');
-	if (button.dataset.revealed === 'true') {
-		hint.textContent = hint.dataset.maskedText;
-		button.dataset.revealed = 'false';
-		button.textContent = 'Reveal URL';
-		return;
-	}
-
-	button.disabled = true;
-	try {
-		const res = await fetch('/' + provider.id + '-webhook', { cache: 'no-store' });
-		if (!res.ok) {
-			setStatusMessage('Unable to reveal the webhook URL.', true, 2200);
-			return;
-		}
-		const config = await res.json();
-		if (!config.webhook_url) {
-			await loadNotifyConfig();
-			setStatusMessage('No webhook URL is currently saved.', true, 2200);
-			return;
-		}
-		hint.textContent = 'Current destination: ' + config.webhook_url;
-		button.dataset.revealed = 'true';
-		button.textContent = 'Hide URL';
-	} catch (e) {
-		console.warn('[toggleWebhook] exception', e);
-		setStatusMessage('Unable to reveal the webhook URL.', true, 2200);
-	} finally {
-		button.disabled = false;
-	}
-}
 
 async function saveNotifyConfig() {
 	const payload = { extra_text: document.getElementById('notify-extra-text').value };
@@ -610,9 +575,6 @@ window.addEventListener('load', function () {
 	PROVIDERS.forEach(function (provider) {
 		document.getElementById(provider.id + '-test-button').addEventListener('click', function () {
 			sendTest(provider);
-		});
-		document.getElementById(provider.id + '-webhook-reveal').addEventListener('click', function () {
-			toggleWebhook(provider);
 		});
 	});
 });
