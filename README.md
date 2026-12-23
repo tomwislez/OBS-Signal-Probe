@@ -22,9 +22,44 @@ Some sources, such as browser and screen capture, do not work (yet). They send t
 > **Security note:** the dashboard has no login and listens on all network interfaces. Anyone who can reach the port can change settings. Only use it on a trusted network, or block the port with a firewall.
  
 **SCREENSHOTS**
-<img width="1914" height="340" alt="image" src="https://github.com/user-attachments/assets/61504ea8-7f56-4a01-9b58-7176dafe60a3" />
-<img width="1893" height="799" alt="Schermafbeelding 2026-12-22 062823" src="https://github.com/user-attachments/assets/36b02370-eaee-419b-9efd-f1f945c6f992" />
-<img width="1045" height="944" alt="image" src="https://github.com/user-attachments/assets/2587111a-2e84-4e50-8c5e-be74676eb640" />
+<img width="1913" height="405" alt="image" src="https://github.com/user-attachments/assets/2a97395b-f671-4382-8715-3e313a70e438" />
+<img width="1913" height="643" alt="image" src="https://github.com/user-attachments/assets/b1bc489f-05f6-42ee-b7ef-56123eed6194" />
+<img width="1913" height="565" alt="image" src="https://github.com/user-attachments/assets/a49d131d-df2c-4898-a3e1-f8b7a35e09f2" />
+<img width="1121" height="939" alt="image" src="https://github.com/user-attachments/assets/aaad80ed-589e-4149-904f-893322b20261" />
+
+
+## HTTP API
+
+| URL | Returns |
+| --- | --- |
+| `http://<obs-pc-ip>:8080/alarms` | Active alarms per source |
+| `http://<obs-pc-ip>:8080/status` | Full status and settings per source |
+
+Example `/alarms` response:
+
+```json
+{"any":true,"sources":{"Media 3":{"freeze":true,"black":false,"silence":false}}}
+```
+
+`any` is `true` when at least one source has an alarm.
+
+## Bitfocus Companion
+
+You could make a Companion integration with its Generic HTTP connection.
+
+1. In Companion, create a custom variable called `signal_probe`.
+2. Add a **Generic HTTP** connection.
+3. Add a trigger with a time interval of 1 second. As its action, send a **GET** to `http://<obs-pc-ip>:<signal-probe-port>/alarms` and store the response in `signal_probe`.
+4. Then add an expression variable:
+   Expression for one source and alarm type (`freeze`, `black` or `silence`):
+   ```
+   jsonpath($(custom:signal_probe), '$.sources["Media 3"].freeze')
+   ```
+   Expression for any alarm on any source:
+   ```
+   jsonpath($(custom:signal_probe), '$.any')
+   ```
+   The source name must match the name in OBS exactly.
  
 ## Install
  
