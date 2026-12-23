@@ -19,7 +19,7 @@ Video detection works with:
  
 Some sources, such as browser and screen capture, do not work (yet). They send their frames directly to the GPU, so the filter does not receive them.
  
-> **Security note:** the dashboard has no login and listens on all network interfaces. Anyone who can reach port 8080 can change settings and read your Slack and Teams webhook URLs. Only use it on a trusted network, or block the port in Windows Firewall.
+> **Security note:** the dashboard has no login and listens on all network interfaces. Anyone who can reach the port can change settings. Only use it on a trusted network, or block the port with a firewall.
  
 **SCREENSHOTS**
 <img width="1914" height="340" alt="image" src="https://github.com/user-attachments/assets/61504ea8-7f56-4a01-9b58-7176dafe60a3" />
