@@ -24,3 +24,5 @@ void dispatcher_update_audio_detection(const char *source_name,
     const struct audio_detection_result *result,
     int silence_threshold_dbfs,
     uint64_t silence_duration_seconds);
+
+const char *dispatcher_get_dashboard_url(void);

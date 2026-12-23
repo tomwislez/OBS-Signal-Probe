@@ -12,7 +12,7 @@ OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 static void open_dashboard_from_menu(void *private_data)
 {
 	UNUSED_PARAMETER(private_data);
-	ShellExecuteA(NULL, "open", SIGNAL_MONITOR_DASHBOARD_URL, NULL, NULL, SW_SHOWNORMAL);
+	ShellExecuteA(NULL, "open", dispatcher_get_dashboard_url(), NULL, NULL, SW_SHOWNORMAL);
 }
 
 bool obs_module_load(void)

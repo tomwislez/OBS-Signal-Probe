@@ -40,7 +40,7 @@ static bool signal_monitor_open_dashboard(obs_properties_t *props, obs_property_
 	UNUSED_PARAMETER(props);
 	UNUSED_PARAMETER(property);
 	UNUSED_PARAMETER(data);
-	ShellExecuteA(NULL, "open", SIGNAL_MONITOR_DASHBOARD_URL, NULL, NULL, SW_SHOWNORMAL);
+	ShellExecuteA(NULL, "open", dispatcher_get_dashboard_url(), NULL, NULL, SW_SHOWNORMAL);
 	/* Returning false means no property values changed, so OBS doesn't
 	 * need to refresh the properties view. */
 	return false;
@@ -53,8 +53,13 @@ static obs_properties_t *signal_monitor_get_properties(void *data)
 
 	obs_property_t *prop;
 
+	char open_dashboard_description[256];
+	_snprintf_s(open_dashboard_description, sizeof(open_dashboard_description), _TRUNCATE,
+		"Opens the web dashboard (%s) where you can see live status for all monitored sources and configure Slack and Teams alerts.", dispatcher_get_dashboard_url()
+	);
+
 	prop = obs_properties_add_button(props, "open_dashboard", "Open Signal Monitor Dashboard...", signal_monitor_open_dashboard);
-	obs_property_set_long_description(prop, "Opens the web dashboard (http://localhost:8080/) where you can see live status for all monitored sources and configure Slack and Teams alerts.");
+	obs_property_set_long_description(prop, open_dashboard_description);
 
 	prop = obs_properties_add_int_slider(props, "black_threshold", "Black Threshold (set minimal frame luma level)", 0, 255, 1);
 	obs_property_set_long_description(prop, "All frames with a luma value lower than this setting will be treated as black.");
