@@ -123,7 +123,8 @@ This uses the official [OBS plugin template](https://github.com/obsproject/obs-p
      src/dispatcher.c
      src/notify.c
      src/notify-slack.c
-     src/notify-teams.c)
+     src/notify-teams.c
+     src/config.c)
    ```
  
    In `CMakePresets.json`, set `ENABLE_FRONTEND_API` to `true`:
