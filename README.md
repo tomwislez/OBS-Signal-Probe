@@ -32,8 +32,8 @@ Some sources, such as browser and screen capture, do not work (yet). They send t
 
 | URL | Returns |
 | --- | --- |
-| `http://<obs-pc-ip>:8080/alarms` | Active alarms per source |
-| `http://<obs-pc-ip>:8080/status` | Full status and settings per source |
+| `http://<obs-pc-ip>:<signal-probe-port>/alarms` | Active alarms per source |
+| `http://<obs-pc-ip>:<signal-probe-port>/status` | Full status and settings per source |
 
 Example `/alarms` response:
 
