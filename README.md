@@ -5,7 +5,7 @@ An OBS Studio filter for Windows that watches your sources and warns you when a 
 ## What it does
  
 - Detects **black** video, **frozen** video (including frames that stop arriving) and **silent** audio.
-- Shows live status and settings in a web dashboard at `http://localhost:8080/`.
+- Shows live status and settings in a web dashboard at `http://localhost:8080/`. Listening port can be changed in %USER%\AppData\Roaming\obs-studio\plugin_config\plugin-signal-probe\config.json
 - Sends **Slack** and **Microsoft Teams** alerts when an alarm starts and clears. Use either or both.
 - Lets you choose per source which alarm types send a notification.
  
