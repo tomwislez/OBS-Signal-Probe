@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <process.h>
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -59,6 +60,8 @@ static CRITICAL_SECTION dispatcher_state_lock;
 static SOCKET server_socket = INVALID_SOCKET;
 static int g_port = DISPATCHER_DEFAULT_PORT;
 static struct dispatcher_source_state dispatcher_sources[DISPATCHER_MAX_SOURCES] = {0};
+static HANDLE server_thread = NULL;
+static volatile bool server_running = false;
 
 static void dispatcher_reset(void)
 {
@@ -1164,6 +1167,34 @@ static void settings_load(void)
     obs_data_release(data);
 }
 
+static unsigned __stdcall server_thread_proc(void *param)
+{
+    UNUSED_PARAMETER(param);
+
+    while (server_running) {
+        fd_set read_fds;
+        FD_ZERO(&read_fds);
+        FD_SET(server_socket, &read_fds);
+        struct timeval timeout = {0, 200000}; /* 200 ms, so we notice a stop */
+
+        if (select(0, &read_fds, NULL, NULL, &timeout) <= 0) {
+            continue;
+        }
+
+        SOCKET client_socket = accept(server_socket, NULL, NULL);
+        if (client_socket == INVALID_SOCKET) {
+            continue;
+        }
+
+        DWORD io_timeout_ms = 2000; /* a silent client can't hang the server */
+        setsockopt(client_socket, SOL_SOCKET, SO_RCVTIMEO, (const char *)&io_timeout_ms, sizeof(io_timeout_ms));
+        setsockopt(client_socket, SOL_SOCKET, SO_SNDTIMEO, (const char *)&io_timeout_ms, sizeof(io_timeout_ms));
+        handle_request(client_socket);
+    }
+    return 0;
+}
+
+
 const char *dispatcher_get_dashboard_url(void)
 {
     static char url[64];
@@ -1193,6 +1224,12 @@ bool dispatcher_start(void)
         WSACleanup();
         return false;
     }
+    server_running = true;
+    server_thread = (HANDLE)_beginthreadex(NULL, 0, server_thread_proc, NULL, 0, NULL);
+    if (!server_thread) {
+        obs_log(LOG_WARNING, "dispatcher: failed to start web server thread");
+        return false;
+    }
 
     obs_log(LOG_INFO, "dispatcher: webserver listening on http://localhost:%d/", g_port);
     return true;
@@ -1200,6 +1237,12 @@ bool dispatcher_start(void)
 
 void dispatcher_stop(void)
 {
+    server_running = false;
+    if (server_thread) {
+        WaitForSingleObject(server_thread, INFINITE);
+        CloseHandle(server_thread);
+        server_thread = NULL;
+    }
     if (server_socket != INVALID_SOCKET) {
         closesocket(server_socket);
         server_socket = INVALID_SOCKET;
@@ -1383,29 +1426,3 @@ void dispatcher_update_audio_detection(const char *source_name,
     LeaveCriticalSection(&dispatcher_state_lock);
 }
 
-void dispatcher_poll(void)
-{
-    if (server_socket == INVALID_SOCKET) {
-        return;
-    }
-
-    fd_set read_fds;
-    FD_ZERO(&read_fds);
-    FD_SET(server_socket, &read_fds);
-
-    struct timeval timeout = {0};
-    timeout.tv_sec = 0;
-    timeout.tv_usec = 1000;
-
-    int result = select((int)server_socket + 1, &read_fds, NULL, NULL, &timeout);
-    if (result == SOCKET_ERROR) {
-        return;
-    }
-
-    if (FD_ISSET(server_socket, &read_fds)) {
-        SOCKET client_socket = accept(server_socket, NULL, NULL);
-        if (client_socket != INVALID_SOCKET) {
-            handle_request(client_socket);
-        }
-    }
-}

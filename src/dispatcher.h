@@ -7,7 +7,6 @@
 
 bool dispatcher_start(void);
 void dispatcher_stop(void);
-void dispatcher_poll(void);
 
 void dispatcher_register_filter(obs_source_t *filter_source);
 void dispatcher_unregister_filter(obs_source_t *filter_source);

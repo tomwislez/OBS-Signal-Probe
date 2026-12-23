@@ -285,7 +285,7 @@ static struct obs_source_frame *signal_monitor_filter_video(void *data, struct o
 		&filter_data->detection_state
 	);
 	signal_monitor_publish_result(filter_data, &result);
-	dispatcher_poll();
+	
     /*
 	obs_log(LOG_INFO, 
         "[%s] luma average = %llu, black=%d, freeze_valid=%d, match=%d, freeze_detected=%d, black_detected=%d, freeze_elapsed_ns=%llu, black_elapsed_ns=%llu",
@@ -358,7 +358,7 @@ static void signal_monitor_video_tick(void *data, float seconds)
 
 
 
-	dispatcher_poll();
+	
 }
 
 static void *signal_monitor_create(obs_data_t *settings, obs_source_t *source)
